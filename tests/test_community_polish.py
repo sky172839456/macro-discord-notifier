@@ -40,7 +40,11 @@ class CommunityPolishTests(unittest.TestCase):
             self.assertEqual(card['color'], WM_COLORS[color])
             # 2026-11-18 起標題圖示換成 WV 表情（恢復通知 ✅ → :wv_got:），其餘文字不變。
             import wv_emoji
-            self.assertEqual(card['title'], wv_emoji.title_with_wv(title))
+            expected = wv_emoji.title_with_wv(title)
+            if channel in {'crypto_news', 'finance_news'}:
+                # 2026-11-29 本人選「新聞卡精簡」：新聞頻道【分類】只決定顏色，送出前拿掉。
+                expected = expected.split('】', 1)[1].lstrip()
+            self.assertEqual(card['title'], expected)
 
     def bybit(self, state='ongoing', kind=3, env=1, **extra):
         item = {'id': 'event', 'title': 'Service incident', 'state': state, 'maintainType': kind,

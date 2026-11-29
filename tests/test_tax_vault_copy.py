@@ -111,7 +111,8 @@ class TaxVaultCopyTests(unittest.TestCase):
         self.assertIn('監管／政策', result['description'])
         self.assertIn('離境稅', result['description'])
         self.assertNotIn('出口稅', result['description'])
-        self.assertIn('媒體報導', result['description'])
+        self.assertNotIn('媒體報導', result['description'])  # 2026-11-29 起彙整每則不再加「媒體報導｜」
+        self.assertIn('🔗 [媒體]', result['description'])
 
 
 if __name__ == '__main__':

@@ -118,7 +118,7 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(state['seen'],{});self.assertEqual(state['pending'][0]['id'],'c1')
         self.assertEqual(self.run_rows([],json.loads(json.dumps(state))).call_count,1)
 
-    def test_finance_digest_has_one_reading_note_and_no_cached_generic_relations(self):
+    def test_finance_digest_has_no_repeated_reading_note_and_no_cached_generic_relations(self):
         rows=[self.row(n,True) for n in range(1,6)]
         for row in rows:
             row['transmission']='觀察關聯｜舊快取的科技投資與政策限制套話'
@@ -126,8 +126,9 @@ class StreamTests(unittest.TestCase):
         send=self.run_rows(rows,state)
         self.assertEqual(send.call_count,1)
         card=send.call_args.args[1]
-        notes=[f for f in card.get('fields',[]) if f['name']=='閱讀提示']
-        self.assertEqual(len(notes),1)
+        # 2026-11-29 本人選「新聞卡精簡」：每天同一句的閱讀提示拿掉；標題加星期。
+        self.assertNotIn('閱讀提示',json.dumps(card,ensure_ascii=False))
+        self.assertRegex(card['title'],r'全球錢線｜\d\d/\d\d（[一二三四五六日]）$')
         self.assertNotIn('觀察關聯',json.dumps(card,ensure_ascii=False))
         self.assertNotIn('與加密市場的關聯',json.dumps(card,ensure_ascii=False))
         for row in rows:
@@ -147,8 +148,8 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(send.call_count,1)
         self.assertEqual(send.call_args.args[0],'https://finance.invalid')
         card=send.call_args.args[1]
-        self.assertTrue(card['title'].startswith('【金融快訊】'))
-        self.assertEqual(card['fields'][-1]['name'],'閱讀提示')
+        self.assertTrue(card['title'].startswith('【金融快訊】'))  # 送出前才由 notification_format 拿掉
+        self.assertNotIn('閱讀提示',json.dumps(card,ensure_ascii=False))
         self.assertNotIn('觀察關聯',json.dumps(card,ensure_ascii=False))
         self.assertIn(row['url'],json.dumps(card,ensure_ascii=False))
         self.assertIn('白宮對進口商品徵收關稅',card['description'])

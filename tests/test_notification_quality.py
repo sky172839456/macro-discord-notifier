@@ -96,9 +96,12 @@ class QualityTests(unittest.TestCase):
     def test_news_time_marks_late_original_without_claiming_official(self):
         item = self.article('Exchange confirms withdrawals halted after breach')
         card = policy.news_card(item, now=self.now)
-        self.assertIn('延後整理', card['title'])
+        # 2026-11-29 本人選「新聞卡精簡」：晚發只在「原文發布」那行括號註明一次。
+        self.assertNotIn('延後整理', card['title'])
+        self.assertNotIn('媒體報導', card['title'])
         self.assertIn('媒體報導', card['fields'][0]['value'])
-        self.assertIn('來源發布時間', card['fields'][0]['value'])
+        self.assertRegex(card['fields'][0]['value'], r'📅 原文發布：\d\d/\d\d \d\d:\d\d（約\d+(?:分鐘|小時|天)後整理）$')
+        self.assertNotIn('timestamp', card)
 
     def test_untranslated_news_does_not_dump_english_or_lose_original(self):
         item = self.article()

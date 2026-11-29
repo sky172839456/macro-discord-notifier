@@ -296,6 +296,20 @@ def time_copy(published, observed, *, scheduled=False):
     return '\n'.join(rows), late
 
 
+def news_time_copy(published, observed):
+    """2026-11-29 本人選「新聞卡精簡」：來源時間只寫一行，晚發才在同一行括號註明。
+
+    訊息本身已顯示本群送出時間，不再另寫「本次整理時間」和「補發」兩行。
+    """
+    published, observed = published_time(published), published_time(observed)
+    minutes = max(0, int((observed - published).total_seconds() // 60))
+    late = minutes >= DELAY_MINUTES
+    line = f'📅 原文發布：{published.astimezone(TAIPEI):%m/%d %H:%M}'
+    if late:
+        line += f'（{elapsed_copy(minutes)}後整理）'
+    return line, late
+
+
 def news_score(item):
     from slim_policy import material_news
     title = str(item.get('title') or '')
