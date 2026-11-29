@@ -55,7 +55,9 @@ class AutoNewsTests(unittest.TestCase):
         result, send = self.route([row], {})
         self.assertEqual(len(result), 1); send.assert_not_called()
         card = slim_policy.news_card(result[0], now=self.now)
-        self.assertIn('媒體報導', card['title']); self.assertIn('疑似', card['description'])
+        # 2026-11-29 起「媒體報導」只寫在來源那行，標題不重複。
+        self.assertNotIn('官方', card['title']); self.assertIn('疑似', card['description'])
+        self.assertTrue(card['fields'][0]['value'].startswith('媒體報導｜'))
 
     def test_translation_qualifications_numbers_and_direction(self):
         for source, wrong in [('Ledger suspected breach', 'Ledger 已確認遭入侵'),

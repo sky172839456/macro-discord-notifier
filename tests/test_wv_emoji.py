@@ -28,25 +28,28 @@ class WvEmojiTitleTests(unittest.TestCase):
             ('📆 明日重要事件提醒｜美國CPI', 'macro_alerts', '<:wv_eyes:'),
             ('【官員談話】⏰ 政策談話前提醒｜鮑爾', 'macro_alerts', '<:wv_eyes:'),
             ('【重大快訊】 🚨 快訊｜資安事件｜X', 'crypto_news', '<:wv_risk:'),
-            ('【市場新聞】 ⏳ 延後整理｜資安事件｜Y', 'crypto_news', '<:wv_note:'),
+            ('【市場新聞】 ⏳ 資安事件｜Y', 'crypto_news', '<:wv_note:'),
             ('【金融快訊】 🚨 快訊｜Z', 'finance_news', '<:wv_risk:'),
             ('✅ 服務已恢復｜Bybit', 'market_risk', '<:wv_got:'),
         ]
         for title, channel, expected in cases:
             with self.subTest(title=title):
                 out = delivered(title, channel)['title']
-                self.assertTrue(out.startswith('【'), out)
+                news = channel in {'crypto_news', 'finance_news'}
+                # 2026-11-29 本人選「新聞卡精簡」：新聞頻道送出前拿掉【分類】，表情照換。
+                self.assertEqual(out.startswith('【'), not news, out)
                 self.assertIn(expected, out)
                 # 文字內容不變：拿掉表情後，跟原本拿掉圖示的標題一致
-                rest = re.sub(r'<a?:wv_\w+:\d+>', '', out).split('】', 1)[1].strip()
+                rest = re.sub(r'<a?:wv_\w+:\d+>', '', out)
+                rest = (rest if news else rest.split('】', 1)[1]).strip()
                 self.assertTrue(title.endswith(rest), (title, rest))
 
     def test_channel_icons_and_mixed_direction_stay(self):
-        for title, channel in (('【加密新聞】 🪙 幣圈有事｜11/17', 'crypto_news'),
-                               ('【金融新聞】 🌐 全球錢線｜11/17', 'finance_news'),
-                               ('【價格快訊】 ↕️ BTC／ETH', 'daily_market')):
+        for title, channel, expected in (('【加密新聞】 🪙 幣圈有事｜11/17', 'crypto_news', '🪙 幣圈有事｜11/17'),
+                                         ('【金融新聞】 🌐 全球錢線｜11/17', 'finance_news', '🌐 全球錢線｜11/17'),
+                                         ('【價格快訊】 ↕️ BTC／ETH', 'daily_market', '【價格快訊】 ↕️ BTC／ETH')):
             with self.subTest(title=title):
-                self.assertEqual(delivered(title, channel)['title'], title)
+                self.assertEqual(delivered(title, channel)['title'], expected)
 
     def test_test_channel_preview_shows_the_same_emoji(self):
         out = delivered('🧪 精簡版預覽｜📊 市場情報｜11/18（週三）', 'daily_market')['title']

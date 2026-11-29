@@ -12,7 +12,6 @@ FINANCE_SOURCES = (
     {'name': '聯準會', 'url': 'https://www.federalreserve.gov/feeds/press_all.xml', 'official': True, 'stream': 'finance'},
 )
 CRYPTO = r'\b(?:bitcoin|btc|ethereum|ether|crypto\w*|stablecoin\w*|tether|usdt|usdc|blockchain|coinbase|binance|bitget|okx|solana|digital assets?)\b'
-FINANCE_READING_NOTE = '金融事件可能透過利率、流動性與市場情緒影響加密市場，並不代表價格必然同向變動。'
 
 # Keep the existing topic-matching shape; category-only copy is no longer generated.
 TOPICS = (
@@ -155,8 +154,11 @@ def run(now):
     history = [r for r in state.get('headline_history', []) if keep_history(r, now)]
     state['headline_history'] = history
     pending = [restore(r) for r in state.get('pending', []) if r['id'] not in seen]
-    candidates = [r for r in all_rows + pending if r['id'] not in seen and r['published'] >= now - timedelta(hours=24)]
-    ready = rank_news(auto.route(slim_policy.merge_pending(candidates), state, now))
+    # One slot per article URL: a source update replaces its older copy (also from retries).
+    from news_dedupe import one_version_per_article, repeat_article
+    day = now.date().isoformat()
+    candidates = one_version_per_article([r for r in all_rows + pending if r['id'] not in seen and r['published'] >= now - timedelta(hours=24)], seen, day)
+    ready = rank_news(one_version_per_article(auto.route(slim_policy.merge_pending(candidates), state, now), seen, day))
     # Recovery can remove a retry row. Persist the ready outbox before any send
     # so a Discord failure never loses the only cached copy of that article.
     state['pending'] = [news.serialize_pending(r) for r in ready]
@@ -172,7 +174,7 @@ def run(now):
             remember_news(state, row, now)
 
     for row in ready:
-        if any(news.same_news_event(row, restore({**h, 'category': row['category']})) for h in history):
+        if any(news.same_news_event(row, restore({**h, 'category': row['category']})) for h in history) or repeat_article(row, history):
             for identifier in member_ids(row):
                 seen[identifier] = now.date().isoformat()
             continue
@@ -187,10 +189,8 @@ def run(now):
             # 2026-11-15 本人選「推播文字修正」：延後的卡片標題已有「⏳ 延後整理｜」，
             # 分類只用既有標籤，避免「【市場新聞】【重大事件整理】延後整理｜」三層疊在一起。
             prefix = ('【金融新聞】 ' if stream == 'finance' else '【市場新聞】 ') if delayed else ('【金融快訊】 ' if stream == 'finance' else '【重大快訊】 ')
+            # 分類前綴只用來決定顏色與 WV 表情，送出前由 notification_format 拿掉（2026-11-29 本人選「新聞卡精簡」）。
             card['title'] = prefix + card['title']
-            if stream == 'finance':
-                # Ignore generic transmission copy still present in pending caches.
-                card.setdefault('fields', []).append({'name': '閱讀提示', 'value': FINANCE_READING_NOTE, 'inline': False})
             if not record_preflight(state,[row],card,now):
                 retained.append(row)
                 continue
@@ -219,11 +219,8 @@ def run(now):
             selected = [r for r in retained if r['id'] not in seen and stream_for(r) == stream][:max(0, 5-len(progress['ids']))]
             for group in slim_policy.digest_groups(selected, now):
                 card = slim_policy.digest_card(group, now)
-                card['title'] = ('【金融新聞】 🌐 全球錢線' if stream == 'finance' else '【加密新聞】 🪙 幣圈有事') + f'｜{local:%m/%d}'
-                if stream == 'finance':
-                    # Article-specific facts stay in the checked title/summary;
-                    # do not infer a crypto impact from the topic category.
-                    card.setdefault('fields', []).append({'name': '閱讀提示', 'value': FINANCE_READING_NOTE, 'inline': False})
+                # 2026-11-29 本人選「新聞卡精簡」：標題加星期；全球錢線每天同一句的閱讀提示拿掉。
+                card['title'] = ('【金融新聞】 🌐 全球錢線' if stream == 'finance' else '【加密新聞】 🪙 幣圈有事') + f'｜{local:%m/%d}（{"一二三四五六日"[local.weekday()]}）'
                 if not record_preflight(state,group,card,now):
                     continue
                 news.send_discord(destinations[stream], card, '金融風向' if stream == 'finance' else '幣圈有事',source_items=group,observed_at=now)

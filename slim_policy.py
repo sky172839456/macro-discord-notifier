@@ -152,14 +152,15 @@ def same_event(left, right):
 
 def news_card(item, test=False, now=None):
     from notification_format import clean_source_text
-    from notification_quality import headline as checked_headline, chinese_points, time_copy
+    from notification_quality import headline as checked_headline, chinese_points, news_time_copy
     from news_editorial import signed_analysis
     full_headline = checked_headline(item)
     headline = full_headline if len(full_headline)<=180 else item['category'].get('label','市場消息')
     # 記者署名分析不是事實報導，也不是受訪者發言。
     attribution = '官方公告' if item.get('official') else '分析／專欄' if signed_analysis(item) else '媒體報導'
-    if not item.get('official'):
-        headline = attribution + '｜' + headline
+    # 2026-11-29 本人選「新聞卡精簡」：「媒體報導」只寫在來源那行；分析是例外，標題先標明。
+    if attribution == '分析／專欄':
+        headline = '分析｜' + headline
     points = chinese_points(item)
     fact = "\n".join(f"• {p}" for p in points[:2])
     if len(full_headline)>180:
@@ -175,10 +176,11 @@ def news_card(item, test=False, now=None):
     if context:
         fact += f"\n\n**{context[0]}**\n{context[1]}"
     local = item["published"].astimezone(TAIPEI)
-    timing, late = time_copy(item['published'], now or item['published'])
+    timing, late = news_time_copy(item['published'], now or item['published'])
     urgent = material_news(item)
-    lead = ('⏳ 延後整理｜' if late else '🚨 快訊｜') if urgent else '📰 '
-    update = '來源更新｜' if item.get('source_update') else '延後整理｜' if late and not urgent else ''
+    # 2026-11-29 本人選「新聞卡精簡」：晚發只在時間那行註明一次，標題不再寫「延後整理」。
+    lead = ('⏳ ' if late else '🚨 快訊｜') if urgent else '📰 '
+    update = '來源更新｜' if item.get('source_update') else ''
     return {
         "title": ("🧪 測試｜" if test else "") + lead + (f"{item['category'].get('label', '市場動態')}｜" if item.get('auto_copy_version') else '') + update + headline,
         "description": fact,
@@ -186,7 +188,6 @@ def news_card(item, test=False, now=None):
         "color": 0xE74C3C if material_news(item) else 0x3498DB,
         "fields": [{"name": "🔗 原文與時間", "value": f"{attribution}｜[{item['source']}]({item['url']})\n{timing}", "inline": False}],
         "footer": {"text": "不構成投資建議"},
-        "timestamp": item["published"].isoformat(),
     }
 
 
@@ -200,8 +201,8 @@ def digest_card(items, now):
         analysis = signed_analysis(item) and not item.get('official')
         if analysis:
             title = '分析｜' + title  # 標題保留完整譯文，只在前面標明記者署名分析
-        attribution = '' if item.get('official') else '分析／專欄｜' if analysis else '媒體報導｜'
-        detail = '\n'+attribution+'\n'.join(points[:2]) if points else "\n中文摘要尚未確認，請閱讀原文。"
+        # 2026-11-29 本人選「新聞卡精簡」：每則不再加「媒體報導｜」；分析已在標題標明，分行與分隔線照舊。
+        detail = '\n'+'\n'.join(points[:2]) if points else "\n中文摘要尚未確認，請閱讀原文。"
         if item.get('summary_basis') == 'headline':
             detail += '\n-# 依原文標題整理；完整背景請見來源。'
         if item.get('source_update'):
@@ -217,8 +218,7 @@ def digest_card(items, now):
         lines.append(f"**{len(lines)+1:02d}｜{title}**{detail}\n🔗 {sources}\n📅 原文發布：{item['published'].astimezone(TAIPEI):%m/%d %H:%M}")
     return {"title": f"📰 今日新聞重點｜{now.astimezone(TAIPEI):%m/%d}",
             "description": "\n\n".join(lines), "color": 0x3498DB,
-            "footer": {"text": "依事件影響、來源與時效排序｜每日最多五件｜不構成投資建議"},
-            "timestamp": now.isoformat()}
+            "footer": {"text": "依事件影響、來源與時效排序｜每日最多五件｜不構成投資建議"}}
 
 
 def digest_groups(items, now):

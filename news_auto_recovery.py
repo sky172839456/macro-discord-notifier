@@ -210,6 +210,9 @@ def selection_reason(item, now):
         return '回顧舊事'
     if re.search(r'\b(?:live updates?|price prediction|opinion|uptober|could reach|will hit|may see|predicts?|top altcoins|best crypto|sponsored|presale)\b|^(?:why|how|what|can)\b', title, re.I):
         return '低價值導讀或價格追蹤'
+    from news_editorial import security_context_only
+    if security_context_only(item):
+        return None  # 不是重大快訊，但功能／合作／監管／事後檢討仍可進每日整理（2026-11-27）。
     if re.search(r'\b(?:bans?|prohibits?|enacts?|sues?|files? lawsuit|grants? licen[cs]e)\b', title, re.I):
         return None
     if re.search(r'\b(?:draft bill|tax reporting|stablecoins?|etfs?|custody|treasury|mainnet|hard fork)\b', title, re.I):
@@ -269,11 +272,10 @@ def source_sentences(value, count=2):
     value = value.strip()
     if len(value.encode('utf-8')) <= 450:
         return [value] if value else []
-    protected = re.sub(r'\b(?:Mt|Dr|Mr|Mrs|Ms|Prof|Inc|Corp|Ltd)\.|\b(?:[A-Z]\.){2,}|(?<=\d)\.(?=\d)',
-                       lambda m: m.group().replace('.', '\u2024'), value)
-    sentences = re.split(r'(?<=[.!?])\s+(?=[A-Z“"\d])|[\r\n]+', protected)
-    return [s.replace('\u2024', '.').strip() for s in sentences
-            if s.strip() and len(s.encode('utf-8')) <= 450][:count]
+    # 2026-11-29 與 content_contract.segments 共用同一個斷句：Nov. 1、No. 1、vs. 不在縮寫處切開。
+    from content_contract import english_sentences
+    return [s.strip() for s in english_sentences(value)
+            if s.strip() and len(s.strip().encode('utf-8')) <= 450][:count]
 
 
 def enrich(item, state, now):
@@ -369,19 +371,25 @@ def route(items, state, now):
     for item in rank_news(rows):
         key = item['id']
         reason = selection_reason(item, now)
-        delivered = key in state.get('seen', {}) or any(
-            news.same_news_event(item, {**r, 'published': r.get('published') or r['date']})
-            for r in state.get('headline_history', []))
+        delivered = key in state.get('seen', {})
+        if not delivered and any(news.same_news_event(item, {**r, 'published': r.get('published') or r['date']})
+                                 for r in state.get('headline_history', [])):
+            # A later copy of a delivered event is settled now, so it cannot resurface
+            # once that history row ages out (2026-11-27 三家幣安提款報導).
+            delivered = True
+            from news_editorial import member_ids
+            for identifier in member_ids(item):
+                state.setdefault('seen', {})[identifier] = now.date().isoformat()
         if reason or delivered or key in ignored:
             if reason:
                 ignored[key] = {'at': now.isoformat(), 'reason': reason}
             retries.pop(key, None)
             continue
-        from crypto_news_notifier import canonical_url
+        from news_dedupe import article_key
         item = dict(item)
         item['source_update'] = any(
             r.get('url') and item.get('url')
-            and canonical_url(r['url']) == canonical_url(item['url'])
+            and article_key(r['url']) == article_key(item['url'])
             and abs(published_time(item['published']) - published_time(r.get('published') or r['date'])) <= timedelta(hours=24)
             for r in state.get('headline_history', []))
         retry = retries.get(key) or {}

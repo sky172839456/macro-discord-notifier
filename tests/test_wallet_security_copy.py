@@ -36,7 +36,9 @@ class WalletSecurityCopyTests(unittest.TestCase):
             card = slim_policy.news_card(row)
         self.assertIn('1,400個', card['title'])
         self.assertIn('資安事件', card['title'])
-        self.assertIn('媒體報導', card['title'])
+        # 2026-11-29 起「媒體報導」只寫在來源那行，標題不重複。
+        self.assertNotIn('媒體報導', card['title'])
+        self.assertTrue(card['fields'][0]['value'].startswith('媒體報導｜[Cointelegraph]'))
 
     def test_original_summary_attribution_percentage_and_pending_vote_survive(self):
         result = auto.checked_copy(BODY, BODY_ZH)

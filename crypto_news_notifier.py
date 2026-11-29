@@ -369,6 +369,9 @@ def same_named_amount_event(left: dict[str, Any], right: dict[str, Any]) -> bool
         return {w.lower() for w in re.findall(r"\b[A-Z][A-Za-z0-9]{2,}\b", text)} - GENERIC_NAMES
     if not names(left) & names(right):
         return False
+    from news_editorial import withdrawal_milestone
+    if bool(withdrawal_milestone(left)) != bool(withdrawal_milestone(right)):
+        return False  # 同一起駭案金額只是背景：提款全面恢復與監管引用該駭案是兩件事。
     # A later stage of the same incident (reopened -> withdrawals resumed) stays visible.
     steps = r"\b(reopen|resum|restor|halt|paus|suspend|freez|unfreez|recover|refund|return|arrest|charg|sentenc|" \
             r"approv|reject|launch|delay|complet|clos|settl|sue|sued|lawsuit|withdraw|exploit|drain)\w*"
@@ -394,7 +397,8 @@ def similar_title(left: str, right: str) -> bool:
     return bool(a and b) and len(a & b) / len(a | b) >= 0.55
 
 
-def same_news_event(left, right):
+def same_news_event(left, right, *, milestones=True):
+    """milestones=False：私素材另用 material_inbox.same_milestone 判斷有沒有新事實（2026-11-29）。"""
     if slim_policy.enabled():
         from news_checked_episodes import same_checked_event
         if same_checked_event(left, right):
@@ -405,6 +409,9 @@ def same_news_event(left, right):
         from content_interpretation import declared_conflict
         if not declared_conflict(left, right) and same_named_amount_event(left, right):
             return True  # 同名稱＋同金額＝多家媒體寫同一件事（例：FARO 2.7億美元三家報導）。
+        from news_editorial import same_service_milestone
+        if milestones and not declared_conflict(left, right) and same_service_milestone(left, right):
+            return True  # 同主體提款全面恢復＝同一里程碑（例：幣安 11/27 三家報導），36 小時內只發一次。
         import news_auto_recovery as auto
         if auto.enabled():
             from news_verified_context import same_verified_event, same_swiss_launch_version

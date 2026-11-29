@@ -151,19 +151,24 @@ class SignedAnalysisLabel(unittest.TestCase):
         row = self.row()
         card = slim_policy.digest_card([row], NOW)
         self.assertIn('**01｜分析｜Peterson：輝達', card['description'])
-        self.assertIn('分析／專欄｜' + NVDA_BODY_ZH, card['description'])
+        # 2026-11-29 本人選「新聞卡精簡」：分析只在標題標一次，內文不再重複「分析／專欄｜」。
+        self.assertIn('\n' + NVDA_BODY_ZH, card['description'])
+        self.assertEqual(card['description'].count('分析'), 1)
         self.assertNotIn('媒體報導', card['description'])
         self.assertEqual(final_article_issues([row], card, NOW), [])
 
-    def test_ordinary_cnbc_news_keeps_media_label(self):
+    def test_ordinary_cnbc_news_has_no_repeated_media_label(self):
         row = self.row(title=WALLER, title_zh=WALLER_GOOD, url='https://www.cnbc.com/2026/11/18/federal-reserve-governor-christopher-waller.html')
         card = slim_policy.digest_card([row], NOW)
-        self.assertIn('媒體報導｜', card['description'])
+        # 一般媒體報導是預設，彙整每則不再加「媒體報導｜」；來源名照樣列在 🔗 那行。
+        self.assertNotIn('媒體報導', card['description'])
         self.assertNotIn('分析', card['description'])
+        self.assertIn('🔗 [CNBC', card['description'])
 
     def test_single_card_labels_analysis(self):
         card = slim_policy.news_card(self.row(), now=NOW)
-        self.assertIn('分析／專欄｜Peterson：', card['title'])
+        self.assertIn('分析｜Peterson：', card['title'])
+        self.assertNotIn('分析／專欄', card['title'])
         self.assertTrue(card['fields'][0]['value'].startswith('分析／專欄｜[CNBC經濟]'))
 
 

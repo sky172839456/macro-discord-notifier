@@ -54,6 +54,31 @@ def hint(row):
     return bool(re.search(r'\b(?:MCP|registrations?|withdrawals?|onboarding|startups?|small business|congress|lawmakers?|robot|new tool|new system)\b', row.get('title',''), re.I))
 
 
+def pending_brief(row, now):
+    """Locate one unsent candidate in the next log without exposing its content."""
+    from hashlib import sha256
+    def age(value):
+        try:
+            return round((now-datetime.fromisoformat(str(value))).total_seconds()/3600, 1)
+        except (ValueError, TypeError):
+            return None
+    retry = row.get('copy_retry') or {}
+    published = age(row.get('published'))
+    if row.get('status') == 'queued' and (published is None or published > 24):
+        stage = 'outside_send_window'  # run() only sends queued items published within 24h
+    elif retry.get('next_at') and (age(retry['next_at']) or 0) < 0:
+        stage = 'retry_backoff'
+    else:
+        stage = str(row.get('status'))
+    return {'key': str(row.get('material_key') or '')[:12],
+            'url_sha': sha256(str(row.get('url') or '').encode()).hexdigest()[:12],
+            'source': str(row.get('source') or '')[:40], 'status': row.get('status'), 'stage': stage,
+            'reason': row.get('quality_hold_reason'),
+            'issues': [str(i)[:40] for i in (row.get('render_audit') or {}).get('issues') or []][:6],
+            'attempts': retry.get('attempts', 0), 'published_age_h': published,
+            'collected_age_h': age(row.get('collected_at'))}
+
+
 def inspect(state, now):
     """Read saved source/decision/render evidence; missing evidence stays pending."""
     warnings, metrics = [], {}
@@ -125,6 +150,11 @@ def inspect(state, now):
     metrics['public_preflight']={k:preflight.get(k,'待核') for k in ('at','checked','passed','held','reasons')}
     metrics['public_copy_retrying']=len(state.get('news_auto_retry') or {})
     metrics['private_copy_retrying']=sum(bool(r.get('copy_retry')) and r.get('status') in ('queued','quality_hold') for r in items)
+    # 2026-11-29 run 46193926133 logged queued1/retrying1 with nothing to locate them.
+    # Codes and short hashes only: no title, copy, URL text, member or secret.
+    flagged=[r for r in items if (r.get('status')=='queued' and not recent(r.get('collected_at'),60))
+             or (r.get('copy_retry') and r.get('status') in ('queued','quality_hold'))]
+    metrics['pending_detail']=[pending_brief(r, now) for r in flagged[:5]]
     if metrics['private_copy_retrying']:
         warnings.append(f'素材翻譯／卡面暫留並退避重試：{metrics["private_copy_retrying"]}筆')
     if metrics['public_copy_retrying']:

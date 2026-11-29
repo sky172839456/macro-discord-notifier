@@ -89,9 +89,13 @@ class EntryAuditNewsTests(unittest.TestCase):
         row.update(title_zh='Mercado Bitcoin稱駭侵已受控制，鏈上數據顯示不同情況',
                    summary_zh_points=[], auto_copy_version=2)
         card = slim_policy.news_card(row, now=row['published']+timedelta(hours=2))
-        self.assertIn('延後整理', card['title'])
+        # 2026-11-29 本人選「新聞卡精簡」：晚發只在「原文發布」那行註明一次。
+        self.assertNotIn('延後整理', card['title'])
         self.assertNotIn('快訊', card['title'])
-        self.assertIn('本次整理時間', card['fields'][0]['value'])
-        self.assertIn('來源發布時間', card['fields'][0]['value'])
+        self.assertTrue(card['title'].startswith('⏳ '))
+        self.assertIn('📅 原文發布：', card['fields'][0]['value'])
+        self.assertIn('（約2小時後整理）', card['fields'][0]['value'])
+        self.assertNotIn('本次整理時間', card['fields'][0]['value'])
+        self.assertNotIn('補發', card['fields'][0]['value'])
         self.assertTrue(auto.material_news(row))
         self.assertIn('快訊', slim_policy.news_card(row, now=row['published']+timedelta(minutes=3))['title'])
