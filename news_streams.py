@@ -154,8 +154,11 @@ def run(now):
     history = [r for r in state.get('headline_history', []) if keep_history(r, now)]
     state['headline_history'] = history
     pending = [restore(r) for r in state.get('pending', []) if r['id'] not in seen]
-    candidates = [r for r in all_rows + pending if r['id'] not in seen and r['published'] >= now - timedelta(hours=24)]
-    ready = rank_news(auto.route(slim_policy.merge_pending(candidates), state, now))
+    # One slot per article URL: a source update replaces its older copy (also from retries).
+    from news_dedupe import one_version_per_article, repeat_article
+    day = now.date().isoformat()
+    candidates = one_version_per_article([r for r in all_rows + pending if r['id'] not in seen and r['published'] >= now - timedelta(hours=24)], seen, day)
+    ready = rank_news(one_version_per_article(auto.route(slim_policy.merge_pending(candidates), state, now), seen, day))
     # Recovery can remove a retry row. Persist the ready outbox before any send
     # so a Discord failure never loses the only cached copy of that article.
     state['pending'] = [news.serialize_pending(r) for r in ready]
@@ -171,7 +174,7 @@ def run(now):
             remember_news(state, row, now)
 
     for row in ready:
-        if any(news.same_news_event(row, restore({**h, 'category': row['category']})) for h in history):
+        if any(news.same_news_event(row, restore({**h, 'category': row['category']})) for h in history) or repeat_article(row, history):
             for identifier in member_ids(row):
                 seen[identifier] = now.date().isoformat()
             continue

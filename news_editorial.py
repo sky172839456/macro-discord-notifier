@@ -60,6 +60,11 @@ def acquisition_with_only_old_incident(value):
                   r'(?:weeks?|months?|years?)\s+(?:after|following)\s+'
                   r'(?:(?:a|the)\s+)?(?:\$?\d[\d,.]*(?:\s?(?:million|billion|[mbk]))?\s+)?'
                   r'(?:crypto\s+)?(?:hack|exploit|breach|attack|theft)\b')
+    return only_old_incident(value, historical)
+
+
+def only_old_incident(value, historical):
+    """The text names an older incident (``historical``) and nothing newer about it."""
     remaining, count = re.subn(historical, ' ', value, flags=re.I)
     if not count:
         return False
@@ -116,6 +121,90 @@ def training_or_event_only(item):
     if re.search(PAST_CASE, body, re.I) or re.search(HISTORY, body, re.I):
         return True
     return not re.search(FRESH_ACTION, body, re.I)
+
+
+# 2026-11-27 覆核：功能報導（Tether 凍結要幾年才追得回）、事後檢討（Bybit postmortem）、
+# 合作（日本資安組織找 SEAL）、監管引用舊駭案（英國 FCA DeFi 規則）都被當【重大快訊】。
+# 資安字眼只是背景時不走重大快訊，但仍可進每日整理（auto.selection_reason 不用分數擋掉）。
+# 標題本身寫到新事故或直接服務影響（被駭、資金被盜、暫停／恢復提款）照舊走重大快訊；
+# 合作、「幾週後」這兩類另照培訓／收購前例：同篇有具體新處置或新損失就照舊。
+_AMOUNT = r'\$\s?\d[\d,.]*\s*(?:[mbk]|mn|bn|million|billion)?'
+_INCIDENT_NOUN = r'(?:hacks?|exploits?|breach(?:es)?|attacks?|thefts?|heists?)'
+OLD_INCIDENT_CLAUSE = (r'\b(?:(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|several|a few|few|many)\s+)?'
+                       r'(?:weeks?|months?|years?)\s+(?:after|since|following)\s+[^,;:!?]*')
+FEATURE_STORY = (r"\bpost-?mortems?\b|\byou won't\b|\bcan take (?:days|weeks|months|years)\b|"
+                 r"\bhere's (?:what|how|why)\b|\bwhat (?:we know|it means|to know|went wrong)\b|\blessons?\b|"
+                 r"^\s*inside\b|\banatomy of\b|\bdeep dive\b")
+TIME_AFTER_INCIDENT = (r"\b(?:(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|several|a few|few|many)\s+)?"
+                       r"(?:weeks|months|years)\s+(?:after|since|following)\s+(?:(?:a|an|the|its|their)\s+)?"
+                       r"(?:[\w$.,'-]+\s+){0,4}?" + _INCIDENT_NOUN + r"\b|\b(?:weeks|months|years)\s+later\b")
+PARTNERSHIP = (r"\b(?:taps|tapped|tapping)\b(?!\s+into)|\benlist(?:s|ed)?\b|\bcollaborat\w*|\balliances?\b|"
+               r"\bjoin(?:s|ed)?\b(?!\s+forces)|\bintegrat(?:es|ed)\b|\bselects?\b|\bappoint(?:s|ed)?\b|\bhire[sd]?\b")
+REGULATOR = (r'\b(?:regulators?|watchdogs?|supervisors?|lawmakers?|legislators?|parliament|congress|senate|senators?|'
+             r'ministry|ministers?|government|FCA|SEC|CFTC|J?FSA|ESMA|MAS|FINMA|BaFin|OCC|FSC|central bank)\b')
+POLICY_WORK = (r'\b(?:rules?|rulebook|regulations?|regulatory|framework|bills?|laws?|legislation|guidance|guidelines|'
+               r'consultation|oversight|crackdown|standards?|requirements?|regime|licen[cs]\w*|reforms?)\b')
+CITES_INCIDENT = (r'\b(?:cites?|cited|citing|after|following|in (?:the )?wake of|amid|over|in response to|prompted by|'
+                  r'spurred by|points? to)\b.{0,60}\b' + _INCIDENT_NOUN + r'\b')
+FRESH_TITLE = (r"\b(?:hacked|exploited|drained|breached|compromised|looted)\b|"
+               r"\b(?:hackers?|attackers?|exploiters?|thieves|scammers?)\s+(?:drain|steal|stole|siphon|loot|empt)\w*|"
+               r"\b(?:drains?|steals?|stole|siphon(?:s|ed)?)\s+(?:about\s+|over\s+|nearly\s+|more than\s+)?\$\s?\d|"
+               r"\bsuffer(?:s|ed|ing)?\s+(?:an?\s+)?(?:" + _AMOUNT + r"\s+)?(?:hack|exploit|breach|attack)|"
+               + _AMOUNT + r"\s+(?:in\s+[\w-]+\s+)?(?:stolen|drained|lost|siphoned)\b|"
+               r"\b(?:loses?|lost)\s+(?:about\s+|over\s+|nearly\s+|more than\s+)?\$|"
+               r"\bconfirms?\s+(?:an?\s+|new\s+)?(?:breach|hack|exploit|attack|security incident)|"
+               r"\bnew\s+(?:[\w-]+\s+)?(?:hack|exploit|breach|attack|vulnerability)\b|"
+               r"\b(?:halt|suspend|paus|freez|froze|stop|disabl)\w*\s+(?:(?:all|its|some|customer|user)\s+)*(?:[\w-]+\s+)?(?:withdrawals?|deposits?)\b|"
+               r"\b(?:withdrawals?|deposits?)\s+(?:(?:are|were|was|have been|has been|remain|remains|now|temporarily)\s+)*"
+               r"(?:halted|suspended|paused|frozen|stopped|disabled)\b|"
+               r"\b(?:resum|restor|reopen|re-?enabl|reinstat)\w*\s+(?:(?:all|full|its|some|customer|user)\s+)*(?:[\w-]+\s+)?withdrawals?\b|"
+               r"\bwithdrawals?\s+(?:[\w-]+\s+){0,3}?(?:resum|restor|reopen)\w*")
+
+
+def past_year_incident(item):
+    """The incident named in the item is dated to a year before publication (or now)."""
+    try:
+        year = published_time(item['published']).year
+    except (KeyError, TypeError, ValueError, AttributeError):
+        # Feed-time category checks pass only text; a fresh item is published about now.
+        from datetime import datetime, timezone
+        year = datetime.now(timezone.utc).year
+    for match in re.finditer(r"\b(20\d{2})(?:'s)?\s+(?:[\w$.,-]+\s+){0,3}?" + _INCIDENT_NOUN + r"\b|"
+                             r"\b" + _INCIDENT_NOUN + r"\s+(?:[\w-]+\s+){0,2}?(?:in|of|from|during)\s+(20\d{2})\b",
+                             text(item), re.I):
+        if int(match[1] or match[2]) < year:
+            return True
+    return False
+
+
+def security_context_only(item):
+    """Security words, but no new incident or direct service impact in the item.
+
+    Features/explainers, postmortems, regulators citing a past hack and past-year
+    incidents: the headline subject decides, summary background does not.
+    Partnerships and "weeks after the hack" stories follow the training and
+    acquisition precedents (concrete new action/loss in the item keeps safety).
+    Training and acquisition items themselves keep their precedent rules.
+    """
+    title = str(item.get('title', '')).replace('’', "'")
+    body = text(item).replace('’', "'")
+    if not re.search(INCIDENT + '|' + r'\b(?:hacks?|heists?|security)\b', body, re.I):
+        return False
+    if training_or_event_only(item) or acquisition_with_only_old_incident(body) or current_safety_evidence(item):
+        return False
+    current = re.sub(OLD_INCIDENT_CLAUSE, ' ', title, flags=re.I)
+    if re.search(FRESH_TITLE, current, re.I) or re.search(WITHDRAWALS_RESTORED, current, re.I):
+        return False
+    regulatory = re.search(REGULATOR, title, re.I) and (re.search(POLICY_WORK, title, re.I) or re.search(CITES_INCIDENT, title, re.I))
+    if re.search(FEATURE_STORY, title, re.I) or regulatory:
+        return True
+    if past_year_incident(item) and not re.search(FRESH_ACTION, title, re.I):
+        return True
+    if re.search(PARTNERSHIP, title, re.I):
+        return not re.search(FRESH_ACTION, body, re.I)
+    if re.search(TIME_AFTER_INCIDENT, title, re.I):
+        return only_old_incident(body, TIME_AFTER_INCIDENT)
+    return False
 
 
 def commentary_only(item):
@@ -185,7 +274,7 @@ def safety_candidate(item):
         return False
     if acquisition_with_only_old_incident(body):
         return False
-    if training_or_event_only(item):
+    if training_or_event_only(item) or security_context_only(item):
         return False
     if retrospective(item) or (re.search(EXPLAINER, title, re.I) and not current_safety_evidence(item)):
         return False
@@ -348,6 +437,54 @@ def same_verified_withdrawal_phase(left, right):
     fingerprints = {hashlib.sha256(re.sub(r'\s+', ' ', text(row)).strip().casefold().encode()).hexdigest()
                     for row in (left, right)}
     return fingerprints == WITHDRAWAL_PHASE_SOURCE_PAIRS
+
+
+# 2026-11-27 幣安駭案四週後提款全面恢復，Cointelegraph／CoinDesk／Decrypt 各推一張重大快訊
+# （措辭不同、6.3B 與 6.4B）。同一主體＋「提款全面恢復」里程碑在 36 小時內只算一件事，
+# 後到的報導併入來源或略過。分批、部分幣種、計畫／尚未、再次暫停都不算，回到原本的嚴格比對。
+MILESTONE_WINDOW = timedelta(hours=36)
+WITHDRAWALS_RESTORED = (
+    r"\b(?:resum|restor|reopen|re-?enabl|reinstat)\w*\s+(?:(?:all|full|its|customer|user|client)\s+)*withdrawals?\b|"
+    r"\bwithdrawals?\s+(?:(?:are|is|were|have|has|been|now|fully|all)\s+)*(?:resum\w*|restor\w*|reopen\w*|back online)\b|"
+    r"\b(?:lift|end|clos)\w*\s+(?:(?:all|its|the|full|remaining)\s+)*withdrawal\s+(?:suspensions?|halts?|pauses?|freezes?|restrictions?)\b|"
+    r"\bwithdrawal\s+(?:suspensions?|halts?|pauses?|freezes?)\s+(?:(?:is|are|has|have|been|now|fully)\s+)*(?:over|ended|ends|lifted)\b|"
+    r"\bcomplet\w*\s+(?:(?:its|the)\s+)?withdrawal\s+(?:recovery|restoration|reopening)\b")
+PARTIAL_OR_PENDING = (
+    r"\b(?:bitcoin|btc|ether|eth|ethereum|usdt|usdc|solana|sol|xrp|bnb|tokens?|coins?|networks?|chains?|"
+    r"some|select(?:ed)?|certain|partial(?:ly)?|phases?|phased|first|second|third|initial|more|additional|"
+    r"gradual(?:ly)?|cash|fiat|begins?|starts?|starting|no|not|never|yet|plans?|planning|planned|will|would|"
+    r"expects?|expected|aims?|set to|delay\w*|postpon\w*|could|may|might|soon|timeline|when|if|again)\b|"
+    r"\b(?:halt|suspend|paus|freez|froze)\w*\s+(?:(?:all|its|some)\s+)?(?:[\w-]+\s+)?withdrawals?\b|"
+    r"\bto\s+(?:resume|restore|reopen|lift|end)\b|\?")
+MILESTONE_STOP = {'The', 'A', 'An', 'After', 'All', 'Full', 'Fully', 'Crypto', 'Exchange', 'Exchanges', 'Breaking',
+                  'Report', 'Update', 'Exclusive', 'Major', 'New', 'UK', 'US', 'EU', 'Bitcoin', 'Ethereum',
+                  'Withdrawal', 'Withdrawals', 'Customer', 'Customers', 'User', 'Users', 'Its', 'It', 'This'}
+
+
+def withdrawal_milestone(row):
+    """('withdrawals_restored', subject) when a title reports all withdrawals back, else None."""
+    title = str(row.get('title') or '').replace('’', "'")
+    if not re.search(WITHDRAWALS_RESTORED, title, re.I) or re.search(PARTIAL_OR_PENDING, title, re.I):
+        return None
+    subject = entity(title) or next((w.lower() for w in re.findall(r"\b[A-Z][A-Za-z0-9.]+\b", title)
+                                     if w not in MILESTONE_STOP), None)
+    return ('withdrawals_restored', subject) if subject else None
+
+
+def same_service_milestone(left, right):
+    """Several outlets reporting one completed restoration; background hack size may be rounded."""
+    a = withdrawal_milestone(left)
+    if not a or a != withdrawal_milestone(right):
+        return False
+    try:
+        if abs(published_time(left['published']) - published_time(right['published'])) > MILESTONE_WINDOW:
+            return False
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+    from crypto_news_notifier import money_amounts
+    x, y = money_amounts(left.get('title', '')), money_amounts(right.get('title', ''))
+    # $6.3B vs $6.4B is one hack; $49M vs $6.3B is not.
+    return not (x and y and not any(abs(p - q) <= 0.1 * max(p, q) for p in x for q in y))
 
 
 def equivalent(left, right, fallback=None):

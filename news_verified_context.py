@@ -83,4 +83,8 @@ def same_swiss_launch_version(left, right):
 def keep_history(row, now):
     age = now - published_time(row["date"])
     # Generic history and source freshness retain their existing 24-hour limit.
-    return age <= timedelta(hours=24) or (verified_key(row) is not None and age <= timedelta(hours=48))
+    if age <= timedelta(hours=24) or (verified_key(row) is not None and age <= timedelta(hours=48)):
+        return True
+    # A delivered withdrawal-restoration milestone suppresses later copies for its whole window.
+    from news_editorial import withdrawal_milestone, MILESTONE_WINDOW
+    return age <= MILESTONE_WINDOW and withdrawal_milestone(row) is not None

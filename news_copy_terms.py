@@ -346,7 +346,7 @@ def semantic_repairs(source, translated):
         translated, count = re.subn(head, name + '：', translated)
         if not count:
             raise ValueError('signed analysis byline not preserved')
-    return strike_meaning(source, translated)
+    return withdrawal_meaning(source, gas_meaning(source, strike_meaning(source, translated)))
 
 
 # 2026-11-26 本人說「罷工誤譯也一起修」：strike 被機器翻譯一律寫成「罷工」。
@@ -377,6 +377,135 @@ def strike_meaning(source, translated):
     if len(meanings) != 1:
         raise ValueError('strike meaning not resolved; not a labor strike')
     return translated.replace('罷工', meanings[0])
+
+
+# 2026-11-29 本人要修「Ethereum gas 被翻成天然氣」：Glamsterdam 的 Hoodi 升級因 gas pricing 變更
+# 可能讓既有智慧合約失效而延後，卡片卻寫「對天然氣價格的變更」。區塊鏈語境的 gas 是執行手續費單位，
+# 改成 Gas 費用／Gas；真正的能源新聞（natural gas、LNG、Henry Hub、油氣、汽油）照舊。
+# NEO 的 GAS 代幣、名叫 Gas 的公司保留英文名；能源與區塊鏈混在同一則判斷不了，就不採用這份譯文。
+GAS_WRONG = r'(?:天然氣|瓦斯|燃氣|汽油)'
+GAS_ENERGY = (r'\b(?:natural[- ]gas|LNG|liquefied|Henry Hub|oil[- ](?:and|&)[- ]gas|gasoline|petrol|diesel|crude|OPEC|'
+              r'Brent|WTI|Gazprom|TTF|barrels?|refiner(?:y|ies)|heating (?:oil|bills?|costs?|demand|season)|power (?:prices?|plants?|grids?)|'
+              r'(?:gas|oil) (?:pipelines?|fields?|reserves?|imports?|exports?|supply|supplies|storage|production|producers?|'
+              r'futures|stations?|pumps?|bills?|tariffs?|shortages?|drilling|wells?|prices? at the pump)|'
+              r'(?:gas|power|electric|energy) utilit(?:y|ies)|utilities (?:sector|stocks?))\b')
+GAS_OTHER = r'\b(?:greenhouse|tear|nerve|noble)[- ]gas(?:es)?\b'
+# 「漲勢 runs out of gas」是後繼乏力的比喻，不是 Gas 不足；只擋不猜。
+GAS_IDIOM = (r'\b(?:rall(?:y|ies)|momentum|bulls?|uptrend|advance|surge|gains?|run-up|rebound|breakout)\b'
+             r'.{0,40}?\b(?:runs?|running|ran) out of gas\b')
+GAS_CHAIN = (r'\b(?:ethereum|ether|ETH|EIPs?(?:-\d+)?|ERC-\d+|EVM|smart contracts?|gwei|gas (?:limits?|fees?|usage|units?|'
+             r'schedule|repricing|refunds?)|blobs?|layer[- ]?2s?|L2s?|rollups?|transaction fees?|validators?|opcodes?|'
+             r'calldata|base fees?|dapps?|on-?chain|blockchains?|mainnet|testnets?|hard forks?|solidity|glamsterdam|pectra|'
+             r'fusaka|dencun|hoodi|sepolia|holesky|arbitrum|optimism|polygon)\b')
+# 專名：NEO 的 GAS 代幣（改回 GAS）、Gas Network 這類公司名（要譯文保留英文，否則換來源）；大小寫有意義。
+GAS_TOKEN = r'\bGAS\b'
+GAS_COMPANY = r'\bGas(?=\s+(?:Protocol|Network|Labs|Hero|Foundation|Inc\b|Corp\b|Ltd\b|Co\b))'
+GAS_NAME = GAS_TOKEN + '|' + GAS_COMPANY
+GAS_COPY = (
+    (GAS_WRONG + r'(?:的)?(?:價格|定價|計價)', 'Gas 費用定價'),
+    (GAS_WRONG + r'(?:的)?(?:費用|手續費|費)', 'Gas 費用'),
+    (GAS_WRONG + r'(?:的)?(?:上限|限制|限額)', 'Gas 上限'),
+    (GAS_WRONG + r'(?:的)?(?:用量|數量|量)', 'Gas 用量'),
+    (GAS_WRONG + r'(?:的)?成本', 'Gas 成本'),
+    (r'(?:耗盡|用完|用盡|耗光)(?:了)?(?:的)?' + GAS_WRONG, 'Gas 不足'),
+    (GAS_WRONG + r'(?:耗盡|用完|用盡|不足)', 'Gas 不足'),
+    (GAS_WRONG, 'Gas'),
+)
+
+
+def _spaced(text, name):
+    # 中文字也算 \w，英文名前後用 [A-Za-z] 判斷，與 normalize_zh_title 一樣在中英之間留空格。
+    text = re.sub(r'([\u3400-\u9fff])(?=' + name + r'(?![A-Za-z]))', r'\1 ', text)
+    return re.sub(r'(?<![A-Za-z])(' + name + r')(?=[\u3400-\u9fff])', r'\1 ', text)
+
+
+def gas_meaning(source, translated):
+    if not re.search(GAS_WRONG, translated) or not re.search(r'\bgas\b', source, re.I):
+        return translated
+    names = re.findall(GAS_NAME, source)
+    rest = re.sub(GAS_OTHER, ' ', re.sub(GAS_ENERGY, ' ', re.sub(GAS_NAME, ' ', source), flags=re.I), flags=re.I)
+    bare = re.search(r'\bgas\b', rest, re.I)  # 不在能源詞組、專名裡的 gas
+    chain = re.search(GAS_CHAIN, source, re.I)
+    if re.search(GAS_IDIOM, source, re.I):
+        raise ValueError('market idiom "out of gas" translated literally')
+    if not names and not (bare and chain):
+        return translated  # 能源新聞，或沒有區塊鏈語境：天然氣照舊
+    if re.search(GAS_ENERGY, source, re.I):
+        raise ValueError('mixed natural gas and blockchain gas meanings require another translation')
+    if names:
+        if bare or re.search(GAS_COMPANY, source):
+            raise ValueError('gas name not kept or mixed with gas fees; another translation required')
+        return _spaced(re.sub(GAS_WRONG, 'GAS', translated), 'GAS')
+    for pattern, new in GAS_COPY:
+        translated = re.sub(pattern, new, translated)
+    return _spaced(translated, 'Gas')
+
+
+# 2026-11-29 本人要修「幣安提款恢復被寫成追回／撤回」：幣安遭駭63億美元四週後解除所有提款暫停，
+# 標題卻寫「完成提領款項的追回」，摘要寫「分階段撤回恢復」。交易所的 withdrawal 是提款服務，
+# withdrawal recovery／resumed／restored／lifts withdrawal suspensions 是提款恢復，
+# 不是追回失竊資金（recover stolen funds），也不是撤回申請或提案（withdraw its claims）。
+# 原文真的有追回資金或撤回時照舊；兩種意思在同一句、判斷不了的就不採用這份譯文。
+WITHDRAWAL_CONTEXT = (r'\b(?:exchanges?|platforms?|binance|coinbase|kraken|okx|bybit|bitget|bithumb|upbit|kucoin|htx|gate|'
+                      r'users?|customers?|deposits?|networks?|hot wallets?|wallets?|crypto\w*|bitcoin|btc|eth|usdc|usdt|'
+                      r'tokens?|chains?|blockchains?|hack\w*)\b')
+# ETF 資金撤出、退出條約或選舉、戒斷症狀不是交易所提款。
+WITHDRAWAL_OTHER = (r'\b(?:ETFs?|ETPs?|mutual funds?|fund flows?|redemptions?)\b|\bwithdrawals?\s+(?:from\s+(?:the\s+)?'
+                    r'(?:race|treaty|agreement|accord|paris|nato|afghanistan|ukraine|syria|iraq|gaza)|agreement|symptoms?)\b'
+                    r'|\bwithdrawals? of (?:troops|forces|soldiers)\b')
+WITHDRAWAL_RESTORED = (r'\bwithdrawals?\s+(?:recovery|resumption|restoration|reopening)\b'
+                       r'|\b(?:resum\w*|restor\w*|reopen\w*|re-?enabl\w*|reinstat\w*|unpaus\w*|lift\w*)\s+(?:[\w()-]+\s+){0,4}?withdrawals?\b'
+                       r'|\bwithdrawals?\s+(?:[\w,]+\s+){0,3}?(?:resum\w*|restor\w*|reopen\w*|re-?enabl\w*|back online)\b'
+                       r'|\bphased (?:\w+\s+)?recovery\b')
+FUNDS_RECOVERED = (r'\b(?:recover\w*|reclaim\w*|claw\w*\s+back|clawbacks?|retriev\w*)\b.{0,60}?(?:\b(?:stolen|funds?|assets?|loot|'
+                   r'proceeds|tokens?|coins?|crypto|btc|eth|usdt|usdc|\d[\d.,]*\s*(?:million|billion|[MB]))\b|[$€£]\s?\d)'
+                   r'|\b(?:stolen|funds?|assets?|loot|proceeds)\b.{0,40}?\b(?:recover\w*|reclaim\w*|clawed back|retriev\w*)\b')
+RETRACT = (r'\bwithdr(?:aw|aws|awing|awn|ew)\b(?!\s+(?:from\b|(?:\w+\s+){0,2}?(?:funds?|money|cash|crypto|assets?|tokens?|'
+           r'coins?|bitcoin|btc|eth|ether|usdt|usdc|stablecoins?|deposits?|savings|balances?)\b))'
+           r'|\bwithdrawal of (?:the |its |a |an |their )?(?:claims?|application|proposal|bill|lawsuit|suit|offer|bid|support|'
+           r'nomination|complaint|filing|request|listing|charges?|guidance|licen[cs]e|registration|stimulus|liquidity)\b'
+           r'|\b(?:retract\w*|rescind\w*|revok\w*|cancel\w*)\b')
+WITHDRAWAL_ZH = r'(?:提款|提領|提現|取款)'
+WITHDRAWAL_CLAWED = (WITHDRAWAL_ZH + r'(?:款項|資金|服務)?(?:的)?(?:追回|收回)',
+                     r'(?:追回|收回)(?:了)?(?:的)?' + WITHDRAWAL_ZH + r'(?:款項|資金|服務)?')
+
+
+def withdrawal_meaning(source, translated):
+    if not re.search(r'\bwithdrawals?\b', source, re.I) or not re.search(r'撤回|追回|收回', translated):
+        return translated
+    if not re.search(WITHDRAWAL_CONTEXT, source, re.I) or re.search(WITHDRAWAL_OTHER, source, re.I):
+        return translated
+    if '撤回' in translated:
+        retract = re.search(RETRACT, source, re.I)
+        if re.search(r'撤回[^，,。；;：:]{0,12}?' + WITHDRAWAL_ZH, translated):
+            # 「撤回提款申請」可能是取消提款；原文有 cancel 等字才照舊，否則換來源。
+            if not retract:
+                raise ValueError('withdrawal translated as retracting a withdrawal')
+        elif len(re.findall(WITHDRAWAL_ZH, translated)) >= len(re.findall(r'\bwithdrawals?\b', source, re.I)):
+            pass  # 每個 withdrawal 都已譯成提款，撤回是另一件事（撤回申請、撤下上架）
+        elif retract:
+            raise ValueError('mixed withdrawal and retraction meanings require another translation')
+        else:
+            translated = re.sub(r'(提款|提領|提現|取款)(?:的)?提款', r'\1', translated.replace('撤回', '提款'))
+    if re.search(r'追回|收回', translated):
+        masked = re.sub(WITHDRAWAL_RESTORED, ' ', source, flags=re.I)
+        clawed = any(re.search(p, translated) for p in WITHDRAWAL_CLAWED)
+        if re.search(FUNDS_RECOVERED, masked, re.I):
+            # 同句也有追回資金：追回只能接資金，提款要寫恢復。
+            if clawed:
+                raise ValueError('withdrawal recovery and recovered funds mixed up')
+            if re.search(WITHDRAWAL_RESTORED, source, re.I) and not re.search(r'恢復|重啟|重新開放', translated):
+                raise ValueError('withdrawal resumption missing beside recovered funds')
+            return translated
+        if not re.search(WITHDRAWAL_RESTORED, source, re.I):
+            raise ValueError('withdrawal recovery meaning not resolved')
+        translated = re.sub(WITHDRAWAL_CLAWED[0], '提款服務恢復', translated)
+        translated = re.sub(WITHDRAWAL_CLAWED[1], '恢復提款', translated)
+        if re.search(r'\bphased (?:\w+\s+)?recovery\b', source, re.I):
+            translated = re.sub(r'(分階段|逐步)(?:的)?(?:追回|收回)', r'\1恢復', translated)
+        if re.search(r'追回|收回', translated):
+            raise ValueError('withdrawal service recovery translated as clawback')
+    return translated
 
 
 # 2026-11-15 本人選「推播文字修正」：同一張卡曾同時出現「聯準會／美聯儲」「人工智慧／人工智能」等用語，

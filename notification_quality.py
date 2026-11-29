@@ -27,15 +27,40 @@ def numeric_values(text):
     return values
 
 
+# 2026-11-29 本人要修「Nov. 1 被拆成兩點」：原文寫 Nov. 1／Dec. 15 時，譯文的「11月1日」「12月15日」
+# 是同一個日期；只放寬譯文可出現的月份數字，不要求譯文一定要寫阿拉伯數字月份。
+MONTH_ABBREVIATIONS = {'Jan': 1, 'Feb': 2, 'Mar': 3, 'Apr': 4, 'Jun': 6, 'Jul': 7, 'Aug': 8,
+                       'Sep': 9, 'Sept': 9, 'Oct': 10, 'Nov': 11, 'Dec': 12}
+
+
+def dated_months(text):
+    """Month numbers of explicit month-and-day dates (Nov. 1, November 1) in English source."""
+    from news_policy_context import MONTHS
+    months = {Decimal(MONTH_ABBREVIATIONS[m]) for m in re.findall(
+        r'\b(' + '|'.join(MONTH_ABBREVIATIONS) + r')\.\s+\d{1,2}\b', str(text))}
+    months.update(Decimal(MONTHS[m.lower()]) for m in re.findall(
+        r'\b(' + '|'.join(name.capitalize() for name in MONTHS) + r')\s+\d{1,2}\b', str(text)))
+    return months
+
+
 def checked_translation(source, translated):
     if not has_chinese(translated):
         raise ValueError('Chinese translation unavailable')
-    if not numeric_values(translated).issubset(numeric_values(source)):
+    if not numeric_values(translated).issubset(numeric_values(source) | dated_months(source)):
         raise ValueError('translation changed numeric facts')
+    # 譯文開頭是「1，」「1,」這種孤立數字，代表原文在 Nov. 之類縮寫處被切斷；1,500 這種千分位不算。
+    if re.match(r'\s*[•·-]?\s*\d{1,2}\s*[，,](?!\s*\d)', translated):
+        raise ValueError('translated point starts with an orphan number fragment')
     from news_policy_context import DATE, parse_date
     source_dates = {parse_date(raw) for raw in re.findall(DATE, source, re.I)}
+    from datetime import date
+    # Nov. 1, 2026 現在不會被切開，縮寫月份的完整日期也要能對上「2026年11月1日」。
+    for month, day, year in re.findall(r'\b(' + '|'.join(MONTH_ABBREVIATIONS) + r')\.\s+(\d{1,2}),?\s+(20\d{2})\b', source):
+        try:
+            source_dates.add(date(int(year), MONTH_ABBREVIATIONS[month], int(day)))
+        except ValueError:
+            pass
     for year, month, day in re.findall(r'(20\d{2})年(\d{1,2})月(\d{1,2})日', translated):
-        from datetime import date
         try:
             translated_date = date(int(year), int(month), int(day))
         except ValueError:

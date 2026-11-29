@@ -298,7 +298,131 @@ def key(row):
 
 def equivalent(a, b):
     from crypto_news_notifier import same_news_event
-    return key(a) == key(b) or same_news_event(a, b)
+    # 新聞頻道的「同一提款恢復只發一張」不套在私素材：素材由下面 same_milestone 判斷
+    # 晚到的報導有沒有新事實（例：CoinDesk 多寫「少數網路仍維護暫停」），有就仍是候選。
+    return key(a) == key(b) or same_news_event(a, b, milestones=False)
+
+
+# Same milestone retold by several outlets. 2026-11-27: Cointelegraph, CoinDesk and
+# Decrypt each produced a private card for one official Binance notice
+# (95c463396a034f1ab3994814225e6d69, withdrawal suspension fully lifted). Conservative:
+# the same official article ID, or the same named actor with the same headline action
+# family within 48h; a report adding any amount, number, asset or scope limit that the
+# inbox has not already collected is still a new candidate.
+OFFICIAL_ID = re.compile(r'binance\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?support/announcement/(?:detail/)?([a-f0-9]{28,40})\b'
+                         r'|bitget\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?support/articles/(\d+)\b', re.I)
+_SERVICE = r'(?:withdrawals?|deposits?|trading|transfers?|services?)'
+_PAUSE = r'(?:suspensions?|halts?|pauses?|freezes?|restrictions?)'
+ACTION_FAMILIES = (
+    ('service_restored', re.compile(
+        r'\b(?:resum\w*|restor\w*|reopen\w*|re-?enabl\w*|lift\w*)\s+(?:\S+\s+){0,3}?' + _SERVICE + r'(?:\s+' + _PAUSE + r')?\b'
+        r'|\b' + _SERVICE + r'\s+(?:\S+\s+){0,3}?(?:resum\w*|restor\w*|reopen\w*|back online)\b'
+        r'|\b(?:withdrawal|deposit|trading|service)s?\s+' + _PAUSE + r'\s+(?:(?:is|are|has been|have been)\s+)?(?:now\s+)?(?:over|lifted|ended)\b'
+        r'|\b(?:withdrawal|deposit|service)s?\s+recovery\b', re.I)),
+    ('service_halted', re.compile(
+        r'\b(?:halt\w*|suspend\w*|paus\w*|freez\w*|froze|stop\w*|disabl\w*)\s+(?:\S+\s+){0,2}?' + _SERVICE + r'\b'
+        r'|\b' + _SERVICE + r'\s+(?:(?:are|were|is|was|remain|remains|again)\s+)?(?:halted|suspended|paused|frozen|stopped|disabled|unavailable)\b', re.I)),
+    ('funds_recovered', re.compile(
+        r'\b(?:recover(?:s|ed|ing)?|freez(?:es|ing)|froze|frozen|seiz(?:es|ed|ing|ures?)|return(?:s|ed|ing)?|clawed back|forfeit\w*)\s+'
+        r'(?:(?:the|of|more than|over|about|nearly|some)\s+)*(?:stolen\s+)?(?:funds?|assets?|crypto|tokens?|USDC|USDT|\$\s?\d)', re.I)),
+    ('compensation', re.compile(r'\b(?:reimburs\w*|compensat\w*|refund\w*|make (?:users|customers) whole)\b', re.I)),
+)
+_MONEY = r'\$\s?\d+(?:\.\d+)?\s*(?:k|thousand|mn|m|million|bn|b|billion)\b'
+# "$6.3B hack" / "$6.4B Hack": outlets round the incident size differently; that
+# context is not a new fact (numbers are never rewritten, only compared).
+_INCIDENT_AMOUNT = re.compile(_MONEY + r'(?:\s+(?:crypto|exchange|security|record))?\s+(?:hack|exploit|theft|heist|breach|attack|drain)\w*', re.I)
+_ASSET_NAMES = {'bitcoin': 'btc', 'ether': 'eth', 'ethereum': 'eth', 'solana': 'sol', 'tron': 'trx', 'ripple': 'xrp',
+                'tether': 'usdt', 'dogecoin': 'doge', 'cardano': 'ada', 'toncoin': 'ton', 'polygon': 'pol',
+                'avalanche': 'avax', 'arbitrum': 'arb', 'litecoin': 'ltc', 'hedera': 'hbar'}
+_ASSET_TICKERS = {'BTC', 'ETH', 'SOL', 'TRX', 'XRP', 'BNB', 'USDT', 'USDC', 'DOGE', 'ADA', 'TON', 'POL', 'MATIC',
+                  'AVAX', 'ARB', 'SUI', 'APT', 'LTC', 'HBAR'}
+MILESTONE_HOURS, BACKGROUND_DAYS = 48, 7
+
+
+def action_families(title):
+    title, found = str(title or ''), set()
+    for name, pattern in ACTION_FAMILIES:
+        if pattern.search(title):
+            found.add(name)
+            if name == 'service_restored':
+                # "Lifts Withdrawal Suspension" restores service; it is not a new halt.
+                title = pattern.sub(' ', title)
+    return frozenset(found)
+
+
+def official_ids(row):
+    refs = [row.get('url', ''), row.get('summary', ''), *[r.get('url', '') for r in row.get('related_sources') or []]]
+    return {a or b for value in refs for a, b in OFFICIAL_ID.findall(str(value or ''))}
+
+
+def _actor(row, body=False):
+    from news_editorial import entity
+    title = str(row.get('title', ''))
+    return (entity(title) or (entity(str(row.get('summary', ''))) if body else None)
+            or (entity(str(row.get('source', ''))) if row.get('official') else None))
+
+
+def _facts(row):
+    from crypto_news_notifier import money_amounts
+    text = re.sub(r'https?://\S+', ' ', str(row.get('title', ''))+' '+str(row.get('summary', '')))
+    incident = set()
+    for match in _INCIDENT_AMOUNT.finditer(text):
+        incident |= money_amounts(match.group(0))
+    rest = _INCIDENT_AMOUNT.sub(' ', text)
+    money = money_amounts(rest)
+    rest = re.sub(_MONEY, ' ', rest, flags=re.I)
+    rest = re.sub(r'\b\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?\b', ' ', rest)  # announcement stamp
+    numbers = {n.replace(',', '') for n in re.findall(r'(?<![\w.])\d[\d,]*(?:\.\d+)?%?', rest)}
+    assets = {v for k, v in _ASSET_NAMES.items() if re.search(r'\b'+k+r'\b', text, re.I)}
+    assets |= {t.lower() for t in re.findall(r'\b[A-Z]{2,5}\b', text) if t in _ASSET_TICKERS}
+    return incident, money, numbers, assets
+
+
+def adds_new_fact(row, milestone, background):
+    from material_source_copy import SCOPE_QUALIFIER
+    incident, money, numbers, assets = _facts(row)
+    known = [_facts(r) for r in [*milestone, *background]]
+    k_incident, k_money, k_numbers, k_assets = (set().union(*[k[i] for k in known]) for i in range(4))
+    if any(not any(abs(a-b) <= 0.03*max(a, b) for b in k_incident | k_money) for a in incident):
+        return True
+    if money - k_money - k_incident or numbers - k_numbers or assets - k_assets:
+        return True
+    # A limit ("a small number of networks remain paused") that no card of this
+    # milestone carried is information, not repetition.
+    text = lambda r: str(r.get('title', ''))+' '+str(r.get('summary', ''))
+    return bool(SCOPE_QUALIFIER.search(text(row)) and not any(SCOPE_QUALIFIER.search(text(r)) for r in milestone))
+
+
+def same_milestone(raw, items):
+    """Return the inbox item this candidate only repeats, or None (conservative)."""
+    from notification_quality import published_time
+    try:
+        at = published_time(raw['published'])
+    except (KeyError, TypeError, ValueError):
+        return None
+    ids, families, actor = official_ids(raw), action_families(raw.get('title')), _actor(raw)
+    if not ids and not (families and actor):
+        return None
+    milestone, background = [], []
+    for item in items:
+        try:
+            gap = abs(published_time(item['published']) - at)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if item.get('url') == raw.get('url') or gap > timedelta(days=BACKGROUND_DAYS):
+            continue
+        # A candidate parked for low value must not suppress a better report of it.
+        live = item.get('status') in ('notified', 'delivery_unknown', 'queued') or (
+            item.get('status') == 'quality_hold' and item.get('quality_hold_reason') in ('render_quality', 'copy_retry_backoff'))
+        if live and ((ids and ids & official_ids(item)) or (
+                gap <= timedelta(hours=MILESTONE_HOURS) and families and actor
+                and actor == _actor(item) and action_families(item.get('title')) == families)):
+            milestone.append(item)
+        elif actor and _actor(item, body=True) == actor:
+            background.append(item)
+    if not milestone or adds_new_fact(raw, milestone, background):
+        return None
+    return milestone[0]
 
 
 def source_links(row):
@@ -362,6 +486,8 @@ def card(row, now):
     status = ('官方自行公布，不等於獨立實測；適用範圍與發布階段以原文為準。' if row['material_topic'] == 'ai' and row.get('official') else
               '官方來源候選；列示內容仍須核對範圍與實施階段。' if row.get('official') else
               '媒體報導候選；尚未以直接官方資料完成獨立核實。')
+    from material_source_copy import scope_caveat
+    status += scope_caveat(row)
     fields = [
         {'name': '📌 來源內容'+('（中文未完整核對，保留原文片段）' if not points else ''), 'value': facts or '請開啟原文核對。', 'inline': False},
         {'name': '🔎 查證狀態', 'value': status, 'inline': False},
@@ -480,6 +606,10 @@ def run(rows, state, now, *, fetch, send, persist, enrich=None, verify=verify_de
         evidence['decision'] = 'accepted'
 
         old = next((r for r in box['items'] if equivalent(raw, r)), None)
+        if not old:
+            old = same_milestone(raw, box['items'])
+            if old:
+                evidence['match'] = 'same_milestone'
         if old:
             evidence['key'] = old.get('material_key', key(old))
             if old.get('status') in ('queued', 'quality_hold') and old.get('url') == raw.get('url') and old.get('title') == raw.get('title'):

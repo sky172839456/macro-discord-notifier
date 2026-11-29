@@ -30,6 +30,24 @@ def source_hash(row):
     return sha256(json.dumps(value,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
 
 
+# 2026-11-29 本人要修「Nov. 1 被拆成兩點」：幣安提款恢復那篇摘要在 Nov. 斷句，
+# 第一點停在「自十一月開始」，第二點變成「1，當時 Binance……」。月份縮寫、常見縮寫
+# （U.S.、No. 1、vs.、Inc.、Sen.、e.g.、a.m.）、人名中間縮寫、小數與版本號裡的點都不是句尾。
+NOT_SENTENCE_END = (r'\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.'
+                    r'|\b(?:Mt|Dr|Mr|Mrs|Ms|Prof|Sr|Jr|St|Sen|Rep|Gov|Gen|Lt|Col|Capt|Sgt|Adm|Inc|Corp|Ltd|Co|Bros|vs|approx)\.'
+                    r'|\bNo\.(?=\s*\d)|\b(?:e\.g|i\.e|[ap]\.m)\.|\b(?:[A-Z]\.){2,}'
+                    r'|\b[A-Z][a-z]+\s[A-Z]\.(?=\s[A-Z][a-z])|(?<=\d)\.(?=\d)')
+# 斷句殘片：以「1, when……」這種孤立日期數字開頭，或停在 Nov.／No.／vs. 這類不會是句尾的縮寫。
+SENTENCE_FRAGMENT = (r'^\s*\d{1,2}(?:st|nd|rd|th)?\s*,\s*[a-z]'
+                     r'|\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec|No|vs|approx)\.\s*$')
+
+
+def english_sentences(value):
+    """Split English source text at real sentence ends; abbreviations stay inside."""
+    protected = re.sub(NOT_SENTENCE_END, lambda m: m[0].replace('.', '\u2024'), str(value or ''))
+    return [p.replace('\u2024', '.') for p in re.split(r'(?<=[.!?。！？])\s+(?=[A-Z“"\d])|[\r\n]+', protected) if p.strip()]
+
+
 def segments(value, limit=450, count=2):
     """Select complete sentences; keep a following exception with its claim.
 
@@ -39,9 +57,7 @@ def segments(value, limit=450, count=2):
     value = str(value or '').strip()
     if not value:
         return []
-    protected = re.sub(r'\b(?:Mt|Dr|Mr|Mrs|Ms|Prof|Inc|Corp|Ltd)\.|\b(?:[A-Z]\.){2,}|(?<=\d)\.(?=\d)',
-                       lambda m:m[0].replace('.', '\u2024'),value)
-    parts = [normalized(p.replace('\u2024','.')) for p in re.split(r'(?<=[.!?。！？])\s+(?=[A-Z“"\d])|[\r\n]+',protected) if p.strip()]
+    parts = [normalized(p) for p in english_sentences(value)]
     groups = []
     for part in parts:
         dependent = re.match(r'^(?:but|however|except|unless|only|if|subject to|excluding|eligible|not all|this does not)\b',part,re.I)
@@ -128,6 +144,8 @@ def segment_issues(source, copy):
         issues.append('untranslated_prose')
     if re.search(r'\ufffd|&(?:amp|lt|gt|quot|#\d+);|WVZX[A-Z]{2}ZXWV',copy):issues.append('encoding_or_placeholder')
     if re.search(r'(?:\.{3}|…)\s*$',copy):issues.append('truncated_copy')
+    # 2026-11-29：舊版斷句切出的「…began on Nov.」「1, when …」不是完整句子，佇列裡的舊譯文也重譯。
+    if re.search(SENTENCE_FRAGMENT,source):issues.append('source_sentence_fragment')
     symbols=asset_symbols(source)
     source_units,copy_units=quantities(source,symbols),quantities(copy,symbols)
     if source_units!=copy_units:issues.append('quantity_unit_mismatch')
@@ -153,6 +171,8 @@ def segment_issues(source, copy):
         (r'\b(?:prototype|proof.of.concept)\b',r'原型|概念驗證'),
         (r'\b(?:beta|preview)\b',r'測試|預覽|beta|preview'),
         (r'\b(?:conditional|provisional|preliminary approval)\b',r'附條件|有條件|初步|暫准|尚須|尚需'),
+        # 2026-11-29：「nearly all networks」恢復提款不是全部恢復。
+        (r'\b(?:nearly|almost|virtually) all\b',r'幾乎|近乎|差不多|大部分|大多|絕大多數|多數'),
     )
     for src,dst in qualifiers:
         if re.search(src,source,re.I) and not re.search(dst,copy,re.I):issues.append('scope_or_stage_missing')
@@ -161,6 +181,9 @@ def segment_issues(source, copy):
         ('approval',r'(?:not|never|yet to|hasn.t)\s+(?:been\s+)?approv\w*',r'核准|批准|通過',r'(?:不|未|否認|拒絕).{0,8}(?:核准|批准|通過)'),
         ('withdrawal',r'withdrawals?.{0,30}(?:not|never|yet to|hasn.t).{0,20}resum\w*',r'恢復.{0,6}提款|提款.{0,6}恢復',r'(?:不|未).{0,8}恢復.{0,6}提款|提款.{0,8}(?:不|未).{0,6}恢復'),
         ('recovery',r'(?:not|never|yet to|hasn.t)\s+(?:been\s+)?recover\w*',r'追回|收回|歸還',r'(?:不|未|否認).{0,8}(?:追回|收回|歸還)'),
+        # 2026-11-29：「USDC withdrawals remain suspended on Hedera」仍在暫停，不能寫成已恢復。
+        ('withdrawal_suspended',r'withdrawals?.{0,30}\b(?:remain\w*|still|stay\w*)\s+(?:temporarily\s+)?(?:suspended|halted|paused|frozen|closed|unavailable|disabled)',
+         r'提款|提領|提現',r'暫停|停止|中止|凍結|關閉|停用|無法|未恢復|尚未恢復'),
     ):
         if re.search(english,source,re.I):
             clauses=[s for s in re.split(r'[。；;!?\n]',copy) if re.search(chinese,s)]
