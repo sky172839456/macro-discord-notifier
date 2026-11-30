@@ -539,6 +539,13 @@ def send_card(webhook, embed, username):
     return str(result['id'])
 
 
+# 2026-11-30 本人選「改成不算」：只送發布 24 小時內的待送素材，超過的永遠不會送，
+# 改標 expired（過期未送），不再算進待送、退避重試與巡檢警告；紀錄留到 30 天清除，
+# 去重照舊。來源把同一篇改成新的發布時間時，回到一般流程重新評估。
+SEND_WINDOW = timedelta(hours=24)
+UNSENT = ('queued', 'quality_hold', 'expired')
+
+
 def run(rows, state, now, *, fetch, send, persist, enrich=None, verify=verify_destination):
     if os.getenv('MATERIAL_INBOX_ENABLED') != '1':
         return 0
@@ -612,7 +619,7 @@ def run(rows, state, now, *, fetch, send, persist, enrich=None, verify=verify_de
                 evidence['match'] = 'same_milestone'
         if old:
             evidence['key'] = old.get('material_key', key(old))
-            if old.get('status') in ('queued', 'quality_hold') and old.get('url') == raw.get('url') and old.get('title') == raw.get('title'):
+            if old.get('status') in UNSENT and old.get('url') == raw.get('url') and old.get('title') == raw.get('title'):
                 from content_contract import source_hash
                 before_hash=source_hash(old)
                 if raw.get('summary'):
@@ -633,7 +640,12 @@ def run(rows, state, now, *, fetch, send, persist, enrich=None, verify=verify_de
         box['items'].append(row)
     # Re-evaluate only unsent candidates; never reopen delivered/unknown items.
     for item in box['items']:
-        if item.get('status') in ('queued', 'quality_hold'):
+        if item.get('status') in UNSENT:
+            if published_time(item['published']) < now-SEND_WINDOW:
+                if item.get('status') != 'expired':
+                    item.update(status='expired', quality_hold_reason='outside_send_window', expired_at=now.isoformat())
+                continue
+            item.pop('expired_at', None)
             selected = topic(item)
             if selected:
                 item['material_topic'] = selected
@@ -651,11 +663,12 @@ def run(rows, state, now, *, fetch, send, persist, enrich=None, verify=verify_de
     box['selection_audit'] = {'version': VERSION, 'started_at': now.isoformat(), 'decisions': decisions}
     box['items'] = box['items'][-500:]
     persist()  # Outbox is durable before a send can fail.
-    waiting = [r for r in box['items'] if r.get('status') == 'queued' and published_time(r['published']) >= now-timedelta(hours=24)]
+    waiting = [r for r in box['items'] if r.get('status') == 'queued' and published_time(r['published']) >= now-SEND_WINDOW]
     waiting.sort(key=lambda r: (urgent(r), r['published']), reverse=True)
     print(json.dumps({'material_diagnostics': {
         'eligible_queued': len(waiting),
         'quality_held': sum(r.get('status') == 'quality_hold' for r in box['items']),
+        'expired_unsent': sum(r.get('status') == 'expired' for r in box['items']),
         'raw_candidates': len(decisions),
         'delivery_unknown': sum(r.get('status') == 'delivery_unknown' for r in box['items']),
         'notified_retained': sum(r.get('status') == 'notified' for r in box['items']),

@@ -117,6 +117,10 @@ def inspect(state, now):
     metrics['unknown'] = sum(r.get('status')=='delivery_unknown' for r in items)
     if metrics['unknown']:
         warnings.append(f'素材送達不明：{metrics["unknown"]}筆（不自動重送）')
+    # 2026-11-30 本人選「改成不算」：過了 24 小時送出窗口的候選由 run() 改標 expired，
+    # 不算待送／重試、不發警告；只留數字讓對帳看得到，不是已送。
+    metrics['expired_unsent'] = sum(r.get('status')=='expired' for r in items)
+    metrics['expired24h'] = sum(r.get('status')=='expired' and recent(r.get('expired_at'), 24*60) for r in items)
     overdue = sum(r.get('status')=='queued' and not recent(r.get('collected_at'), 60) for r in items)
     if overdue:
         warnings.append(f'素材待送超過60分鐘或收錄時間缺漏：{overdue}筆')
