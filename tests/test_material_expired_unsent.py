@@ -54,6 +54,7 @@ class ExpiredUnsentTests(unittest.TestCase):
         send.assert_not_called()
         self.assertEqual((stuck['status'], stuck['quality_hold_reason']), ('expired', 'outside_send_window'))
         self.assertEqual(stuck['expired_at'], NOW.isoformat())
+        self.assertEqual(stuck['expired_from'], {'status': 'queued', 'reason': None})
         self.assertEqual(stuck['copy_retry']['attempts'], 6)  # 證據保留，只是不再重試
 
         after = material_quality.inspect(state, NOW)
@@ -72,7 +73,17 @@ class ExpiredUnsentTests(unittest.TestCase):
         self.assertTrue(any('暫緩發送' in w for w in material_quality.inspect(state, NOW)['warnings']))
         run_once(state)
         self.assertEqual(held['status'], 'expired')
+        self.assertEqual(held['expired_from'], {'status': 'quality_hold', 'reason': 'render_quality'})
         self.assertFalse(any('暫緩發送' in w for w in material_quality.inspect(state, NOW)['warnings']))
+
+    def test_old_low_value_holds_expire_without_losing_their_reason(self):
+        # 11/29 20:04 log：收件匣有 479 筆暫留，多數是早就超過窗口的低價值候選。
+        lows = [aged(CT, 24+h, status='quality_hold', quality_hold_reason='insufficient_shareable_detail') for h in (1, 100, 600)]
+        state = box(*lows)
+        run_once(state)
+        self.assertEqual({r['status'] for r in lows}, {'expired'})
+        self.assertEqual({r['expired_from']['reason'] for r in lows}, {'insufficient_shareable_detail'})
+        self.assertEqual(material_quality.inspect(state, NOW)['metrics']['expired_unsent'], 3)
 
     def test_candidate_inside_the_window_is_still_sent(self):
         fresh = aged(CT, 23, status='queued', collected_at=(NOW-timedelta(minutes=5)).isoformat())
@@ -102,6 +113,7 @@ class ExpiredUnsentTests(unittest.TestCase):
         self.assertEqual(send.call_count, 1)
         self.assertEqual(stuck['status'], 'notified')
         self.assertNotIn('expired_at', stuck)
+        self.assertNotIn('expired_from', stuck)
 
     def test_sent_and_unknown_items_are_never_touched(self):
         done = aged(CT, 40, status='notified', notified_at=(NOW-timedelta(hours=39)).isoformat())

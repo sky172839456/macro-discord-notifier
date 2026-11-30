@@ -643,9 +643,11 @@ def run(rows, state, now, *, fetch, send, persist, enrich=None, verify=verify_de
         if item.get('status') in UNSENT:
             if published_time(item['published']) < now-SEND_WINDOW:
                 if item.get('status') != 'expired':
-                    item.update(status='expired', quality_hold_reason='outside_send_window', expired_at=now.isoformat())
+                    # Keep why it was waiting as evidence; the new status only says it can no longer send.
+                    item.update(expired_from={'status': item.get('status'), 'reason': item.get('quality_hold_reason')},
+                                status='expired', quality_hold_reason='outside_send_window', expired_at=now.isoformat())
                 continue
-            item.pop('expired_at', None)
+            item.pop('expired_at', None); item.pop('expired_from', None)
             selected = topic(item)
             if selected:
                 item['material_topic'] = selected
