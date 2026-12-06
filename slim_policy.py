@@ -37,9 +37,15 @@ def account_reserve_context(text):
     )
 
 def category(text, categories):
-    from news_editorial import commentary_only
+    from news_editorial import commentary_only, prosecution_only, without_price_breach
     if commentary_only({'title': text}):
         return {'key': 'market', 'icon': '💬', 'label': '市場觀點', 'priority': 'normal'}
+    # 2026-12-06 本人選「照建議改」：詐騙／竊盜起訴是資安類的司法進度，不是交易所本身出事，也不是快訊。
+    if prosecution_only({'title': text}):
+        security = next((dict(row) for row in categories if row['key'] == 'security'), None)
+        if security:
+            security['priority'] = 'normal'
+            return security
     # 已核對的ETF資金反應不可只因事故背景再走重大資安。
     from news_editorial import verified_etf_flow_reaction
     if verified_etf_flow_reaction({'title': text}):
@@ -121,7 +127,9 @@ def category(text, categories):
                 return result
         if row["key"] == "network":
             terms = tuple(t for t in terms if t not in {"bitcoin", "ethereum", "solana"})
-        if any(t in lowered for t in terms):
+        # 2026-12-06：價格跌破某個價位（breaches liquidation levels）不算資安事件的 breach。
+        hay = f" {without_price_breach(lowered)} " if row['key'] == 'security' else lowered
+        if any(t in hay for t in terms):
             result = dict(row)
             result["priority"] = "critical" if material_news({"title": text}) else "normal"
             return result

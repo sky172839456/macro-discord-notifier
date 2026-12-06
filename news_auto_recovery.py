@@ -298,7 +298,9 @@ def enrich(item, state, now):
 
     enriched = dict(item)
     try:
-        enriched['title_zh'] = translate(str(item['title']))
+        # 2026-12-06：標題尾巴沒解釋的人名不翻（見 news_editorial.translation_title）。
+        from news_editorial import translation_title
+        enriched['title_zh'] = translate(translation_title(item))
         # 標題本身可能沒寫資金流（例：ETFs all in the red），摘要寫了就一起判斷。
         from notification_quality import fund_flow_price_issue
         if fund_flow_price_issue(str(item['title'])+' '+str(item.get('summary') or ''), enriched['title_zh']):

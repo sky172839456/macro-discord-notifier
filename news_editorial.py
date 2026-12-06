@@ -241,9 +241,59 @@ def retrospective(item):
     return historical and not current_safety_evidence(item)
 
 
+# 2026-12-06 本人選「照建議改」：下面三種加密新聞不再發成快訊，改進每天 20:00 整理。
+# 1. 專題／評論／教學網址不是當下發生的事（例：12/2 Cointelegraph /features/ 回顧 2025 年 Bybit 事件）。
+FEATURE_PATH = r'^https?://[^/]+/(?:[^/?#]+/)*(?:features?|magazine|opinion|explained|learn|research|podcasts?|consensus-magazine|sponsored)/'
+
+# 2. 「breaches ... liquidation levels」是價格跌破某個價位，不是資安破口（例：12/5 川普媒體貸款清算線）。
+PRICE_LEVEL_BREACH = (r'\bbreach(?:es|ed|ing)?\s+(?:\$\s?[\d,.]+\s*[kmb]?\b|'
+                      r'(?:(?:the|its|a|key|estimated|critical|major|loan|margin|price|psychological)\s+){0,4}'
+                      r'(?:liquidation|support|resistance|price|levels?|range|thresholds?|mark|barrier)\b)')
+
+# 3. 已發生的詐騙／竊盜被起訴、逮捕、判刑是司法進度，沒有要讀者馬上處理的資產狀況
+#    （例：12/5 冒充 Coinbase 客服詐騙被起訴，被標成紅色「交易所重大事件」）。提款暫停、新攻擊、凍結追回照舊。
+PROSECUTION = r'\b(?:charged|charges|indicted|indictment|arrested|arrests?|pleads? guilty|pleaded guilty|sentenced|convicted|extradited|jailed)\b'
+FRAUD = r'\b(?:fraud\w*|scam\w*|theft|thefts|stole|stolen|steal\w*|impersonat\w*|phishing|hack\w*|launder\w*)\b'
+LIVE_SAFETY = (r'\b(?:withdrawals?|deposits?)\s+(?:(?:are|were|remain|has been|have been)\s+)?(?:halt\w*|suspend\w*|paus\w*)\b|'
+               r'\b(?:new|active|ongoing)\s+(?:exploit|attack|breach|scam|phishing|campaign)\b|'
+               r'\b(?:froze|frozen|freez\w*|seiz\w*|recover\w*|return\w*|reimburs\w*)\s+'
+               r'(?:about\s+|over\s+|more than\s+|nearly\s+)?(?:\$|funds?\b|assets?\b|users?\b|victims?\b)')
+
+
+# 4. 標題尾巴只丟一個人名（, adds Nikita Bier）、摘要也沒說他是誰，中文讀者看不懂（12/4 幣圈整理第 01 則）。
+#    翻成中文時拿掉這一段；摘要有寫到這個人就照原標題翻。英文原標題、去重與編號都不變。
+TRAILING_PERSON = (r',\s*(?:and\s+)?(?:adds|hires|taps|names|appoints|welcomes|onboards|brings on)\s+'
+                   r'((?:[A-Z][a-z]+|[A-Z]\.)(?:\s+(?:[A-Z][a-z]+|[A-Z]\.)){1,2})\s*$')
+
+
+def translation_title(item):
+    title = str(item.get('title', ''))
+    match = re.search(TRAILING_PERSON, title)
+    if match and match.group(1).split()[-1] not in str(item.get('summary', '')):
+        return title[:match.start()].rstrip()
+    return title
+
+
+def feature_article(item):
+    return bool(re.search(FEATURE_PATH, str(item.get('url') or ''), re.I))
+
+
+def without_price_breach(value):
+    return re.sub(PRICE_LEVEL_BREACH, ' ', str(value), flags=re.I)
+
+
+def prosecution_only(item):
+    title = str(item.get('title', ''))
+    if not (re.search(PROSECUTION, title, re.I) and re.search(FRAUD, title, re.I)):
+        return False
+    return not re.search(LIVE_SAFETY, text(item), re.I)
+
+
 def event_kind(item):
     """One shared urgency decision; background keywords cannot bypass review."""
     title = str(item.get('title', ''))
+    if feature_article(item) or prosecution_only(item):
+        return 'ordinary'
     if commentary_only(item):
         return 'ordinary'
     if retrospective(item):
@@ -278,10 +328,14 @@ def safety_candidate(item):
         return False
     if retrospective(item) or (re.search(EXPLAINER, title, re.I) and not current_safety_evidence(item)):
         return False
-    if not re.search(INCIDENT, title, re.I) and not re.search(r'\b(?:pull|recall|halt\w*|suspend\w*|paus\w*|resellers?)\b', title, re.I):
+    if feature_article(item) or prosecution_only(item):
+        return False
+    # 價格「跌破」某個價位用的 breach 不算資安破口；同一則還有真的駭客事件照舊判斷。
+    title_incident, body_incident = without_price_breach(title), without_price_breach(body)
+    if not re.search(INCIDENT, title_incident, re.I) and not re.search(r'\b(?:pull|recall|halt\w*|suspend\w*|paus\w*|resellers?)\b', title_incident, re.I):
         return False  # A background attack mentioned in a tax story is not a new incident.
-    return bool(re.search(ASSET_CONTEXT, body, re.I) and re.search(INCIDENT, body, re.I)
-                and re.search(ACTION, body, re.I))
+    return bool(re.search(ASSET_CONTEXT, body, re.I) and re.search(INCIDENT, body_incident, re.I)
+                and re.search(ACTION, body_incident, re.I))
 
 
 def review_reason(item):
