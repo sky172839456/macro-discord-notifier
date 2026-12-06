@@ -29,6 +29,63 @@ TOPICS = (
      ''),
 )
 
+# 2026-12-06 本人選「照建議改」：全球錢線放寬到「市場會討論的大事」（巴菲特過世被擋掉才發現）。
+# 原本四類不動、先比；新增三類只看標題，避免摘要裡順帶提到的字把雜訊放進來。
+PEOPLE = (r'\b(?:warren buffett|buffett|charlie munger|munger|greg abel|elon musk|musk|jensen huang|huang|'
+          r'jamie dimon|dimon|tim cook|satya nadella|nadella|sam altman|altman|mark zuckerberg|zuckerberg|'
+          r'jeff bezos|bezos|larry fink|ray dalio|dalio|michael saylor|saylor|lisa su|dario amodei|amodei)\b')
+FED_PEOPLE = r'\b(?:jerome powell|powell|kevin warsh|warsh|fed chair\w*)\b'
+COMPANIES = (r'\b(?:nvidia|microsoft|apple|alphabet|google|amazon|meta|tesla|tsmc|taiwan semiconductor|'
+             r'berkshire(?: hathaway)?|openai|anthropic|broadcom|netflix|intel|amd|samsung|walmart|jpmorgan|'
+             r'goldman sachs|boeing|spacex|xai|oracle)\b')
+NEW_TOPICS = (
+    # 人物：過世、交棒、離職、被起訴或調查、出席聽證；「看好」「說」這類評論不算。
+    ('people', '👤', '人物動向', PEOPLE,
+     r'\b(?:dies|died|death|passes away|passed away|passing|funeral|steps? down|stepping down|resigns?|resigned|'
+     r'resignation|retires?|retired|retirement|successor|succeeds?|succession|named (?:ceo|chair\w*|president)|'
+     r'ousted|fired|departs?|departure|returns? as|reinstated|testif\w*|testimony|hearing|subpoena\w*|'
+     r'investigat\w*|probe|charged|indicted|sued|arrested)\b', ''),
+    # 大公司：財報、延遲交財報、納入指數、上市、正式推出、重挫大漲、併購、調查；預告不算。
+    ('corporate', '🏢', '企業大事', COMPANIES,
+     r'\b(?:earnings|quarterly results|revenue|profit|guidance|beats? estimates|miss(?:es)? estimates|'
+     r'10-[qk]|joins? (?:the )?(?:s&p 500|nasdaq-100|nasdaq 100|dow)|index inclusion|ipo|debuts? on|'
+     r'(?:market|trading|stock) debut|goes public|'
+     r'launch(?:es|ed)?|recalls?|layoffs?|job cuts|antitrust|probe|investigat\w*|fined|lawsuit|sues|sued|'
+     r'plunges?|plummets?|tumbles?|soars?|surges?|crash\w*|stock split|buybacks?|acquires?|acquisition|'
+     r'merger|takeover|bankrupt\w*)\b', ''),
+    # 各國經濟數據：要有數字或明確的升降。美國的 CPI／非農／PCE／PPI／零售／初領／GDP／耐久財／職缺／工業生產已有總經卡。
+    ('data', '📊', '經濟數據',
+     r'\b(?:inflation|consumer prices|gdp|economy|economic growth|growth|jobs?|payrolls?|unemployment|jobless|'
+     r'job openings|retail sales|exports?|imports?|trade (?:surplus|deficit)|pmi|manufacturing|factory (?:activity|output)|'
+     r'industrial (?:output|production)|consumer (?:confidence|sentiment)|housing starts|home sales|wages?)\b',
+     r'\d|\b(?:eases?|cools?|slows?|rises?|rose|falls?|fell|drops?|jumps?|surges?|plunges?|shrinks?|contracts?|'
+     r'expands?|accelerat\w*|decelerat\w*|hits?|highest|lowest|record|unexpectedly|beats?|misses?|tops?|doubles?)\b', ''),
+)
+TOPICS = TOPICS + NEW_TOPICS
+FOREIGN = (r'\b(?:euro ?zone|europe\w*|eu|germany|german|france|french|uk|u\.k\.|britain|british|japan\w*|china|chinese|'
+           r'india\w*|south korea\w*|korea\w*|taiwan\w*|australia\w*|canada|canadian|mexico|mexican|brazil\w*|'
+           r'switzerland|swiss|turkey|russia\w*|singapore|hong kong|indonesia\w*|vietnam\w*)\b')
+US_MACRO_OWNED = (r'\b(?:inflation|consumer prices|cpi|producer prices|ppi|pce|nonfarm|payrolls?|jobs (?:report|market|data|numbers?)|'
+                  r'unemployment rate|jobless claims|job openings|jolts|retail sales|gdp|durable goods|'
+                  r'industrial (?:output|production))\b')
+# 評論、預測、預告、個人隨筆、圖解、勞動力遠期預估不算新聞事件。
+NEW_TOPIC_EXCLUDE = (r"^I\b|\bvisuali[sz]ation\b|\bodds\b|\bhere'?s (?:what|why|how)\b|\bwhat (?:it|this|that) means\b|"
+                     r"\bteases?\b|\bpodcast\b|\bsees?\b|\bpredicts?\b|\bby 20\d\d\b")
+
+
+def new_topic(key, actor, action, title):
+    if re.search(NEW_TOPIC_EXCLUDE, title, re.I):
+        return False
+    if key == 'people' and re.search(FED_PEOPLE, title, re.I):
+        return True  # 聯準會主席與人選本身就會動市場，不另要求動作字。
+    if not (re.search(actor, title, re.I) and re.search(action, title, re.I)):
+        return False
+    if key == 'data' and not re.search(FOREIGN, title, re.I):
+        # 沒寫國家就當美國；總經卡已發的項目不重複，ADP 民間就業不在總經卡裡。
+        if re.search(US_MACRO_OWNED, title, re.I) and not re.search(r'\badp\b|\bprivate (?:companies|employers|sector|payrolls)\b', title, re.I):
+            return False
+    return True
+
 
 def finance_topic(item):
     title = str(item.get('title', ''))
@@ -43,14 +100,125 @@ def finance_topic(item):
         category = news.category_for(body)
         if category:
             return {'category': category, 'copy': ''}
+    new_keys = {k for k, *_ in NEW_TOPICS}
     for key, icon, label, actor, action, copy in TOPICS:
-        if re.search(actor, title, re.I) and re.search(action, body, re.I):
-            if key == 'policy' and not re.search(r'\b(?:rates?|liquidity|tariffs?|sanctions?|capital controls?|balance sheet|monetary policy|quantitative|bond purchases?|repo)\b', body, re.I):
+        if key in new_keys:
+            if not new_topic(key, actor, action, title):
                 continue
-            if key == 'banking' and re.search(r'\b(?:world bank|imf|international monetary fund)\b', title, re.I):
-                continue
-            return {'category': {'key': 'finance_' + key, 'icon': icon, 'label': label, 'priority': 'normal', 'keywords': ()}, 'copy': copy}
+        elif not (re.search(actor, title, re.I) and re.search(action, body, re.I)):
+            continue
+        if key == 'policy' and not re.search(r'\b(?:rates?|liquidity|tariffs?|sanctions?|capital controls?|balance sheet|monetary policy|quantitative|bond purchases?|repo)\b', body, re.I):
+            continue
+        if key == 'banking' and re.search(r'\b(?:world bank|imf|international monetary fund)\b', title, re.I):
+            continue
+        return {'category': {'key': 'finance_' + key, 'icon': icon, 'label': label, 'priority': 'normal', 'keywords': ()}, 'copy': copy}
     return None
+
+
+# 每日整理排序：政策利率、銀行危機、能源地緣最先；人物過世／交棒／被起訴與聯準會主席其次；
+# 數據、科技、企業、人物出席聽證同一級，看時間（例：12/5 Nvidia 延後交季報排在「Nvidia 說黃仁勳作證…」前面）。
+FINANCE_RANK = {'finance_policy': 6, 'finance_banking': 6, 'finance_energy': 6, 'finance_people': 4,
+                'finance_data': 4, 'finance_technology': 4, 'finance_corporate': 4}
+PEOPLE_MAJOR = (r'\b(?:dies|died|death|passes away|passed away|passing|funeral|steps? down|stepping down|resigns?|'
+                r'resigned|resignation|retires?|retired|retirement|successor|succeeds?|succession|named (?:ceo|chair\w*|president)|'
+                r'ousted|fired|departs?|departure|returns? as|reinstated|charged|indicted|arrested)\b')
+
+
+def finance_rank(row):
+    key = (row.get('category') or {}).get('key')
+    title = str(row.get('title', ''))
+    if key == 'finance_people' and (re.search(PEOPLE_MAJOR, title, re.I) or re.search(FED_PEOPLE, title, re.I)):
+        return 5
+    return FINANCE_RANK.get(key, 0)
+# 同一主角一天只佔一格（例：Nvidia 延後交季報、黃仁勳聽證同一天只留一則）。
+SUBJECT_ALIASES = (
+    ('buffett', r'\b(?:warren buffett|buffett|berkshire(?: hathaway)?|greg abel|charlie munger|munger)\b'),
+    ('nvidia', r'\b(?:nvidia|jensen huang|huang)\b'), ('tesla', r'\b(?:tesla|elon musk|musk|spacex|xai)\b'),
+    ('openai', r'\b(?:openai|sam altman|altman)\b'), ('anthropic', r'\b(?:anthropic|dario amodei|amodei)\b'),
+    ('meta', r'\b(?:meta|mark zuckerberg|zuckerberg)\b'), ('microsoft', r'\b(?:microsoft|satya nadella|nadella)\b'),
+    ('apple', r'\b(?:apple|tim cook)\b'), ('amazon', r'\b(?:amazon|jeff bezos|bezos)\b'),
+    ('jpmorgan', r'\b(?:jpmorgan|jamie dimon|dimon)\b'), ('amd', r'\b(?:amd|lisa su)\b'),
+    # 只認聯準會主席與人選本人；標題尾巴「clouding the picture for the Fed」這種背景不算主角。
+    ('fed_chair', r'\b(?:jerome powell|powell|kevin warsh|warsh)\b'),
+)
+
+
+def finance_subject(row):
+    title = str(row.get('title', ''))
+    hits = [(m.start(), name) for name, pattern in SUBJECT_ALIASES for m in [re.search(pattern, title, re.I)] if m]
+    other = re.search(COMPANIES + '|' + FOREIGN, title, re.I)
+    if other:
+        hits.append((other.start(), other.group(0).lower()))
+    return min(hits)[1] if hits else None
+
+
+def finance_digest_rows(rows, history=(), now=None):
+    from notification_quality import published_time
+    recent = [h for h in history if now and h.get('date') and published_time(h['date']) >= now - timedelta(hours=36)]
+    ordered = sorted(rows, key=lambda r: (finance_rank(r), r['published']), reverse=True)
+    kept, subjects = [], set()
+    for row in ordered:
+        subject = finance_subject(row)
+        if subject and subject in subjects:
+            continue
+        # 前一天已發過同一主角、同一件事（標題有兩個以上同樣關鍵字）的後續評論，不再佔一格
+        # （例：12/5 已發 Nvidia 延後交季報，12/6「季報延後加深投資人焦慮」不再上）。
+        if subject and any(finance_subject(h) == subject and len(twin_tokens(h.get('title')) & twin_tokens(row.get('title'))) >= 3
+                           for h in recent):
+            continue
+        subjects.add(subject)
+        kept.append(row)
+    return kept
+
+
+# 幣圈整理：同一主角＋標題有兩個以上同樣的關鍵字＝同一件事，合成一格、多附來源連結（例：12/4 Zcash 量子升級兩家報導）。
+TWIN_STOP = {'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'after', 'amid', 'over', 'says', 'said',
+             'than', 'more', 'less', 'as', 'its', 'their', 'new', 'due', 'weeks', 'week', 'days', 'day', 'year',
+             'bitcoin', 'crypto', 'price', 'prices', 'market', 'markets'}
+SUBJECT_STOP = {'The', 'A', 'An', 'After', 'Before', 'New', 'Major', 'Crypto', 'Bitcoin', 'Ethereum', 'Exclusive',
+                'How', 'Why', 'What', 'From', 'As', 'In', 'On', 'US', 'U'}
+
+
+def named_subject(title):
+    return next((w for w in re.findall(r'\b[A-Z][A-Za-z0-9]+\b', str(title)) if w not in SUBJECT_STOP), None)
+
+
+def twin_tokens(title):
+    value = re.sub(r'\b(\d+)-([a-z])\b', r'\1\2', str(title).lower())  # 10-Q → 10q
+    words = re.findall(r'[a-z0-9]+', value.replace('-', ' '))
+    return {re.sub(r's$', '', w) for w in words
+            if (len(w) >= 4 or (len(w) >= 3 and re.search(r'\d', w))) and w not in TWIN_STOP}
+
+
+def same_digest_story(left, right):
+    subject = named_subject(left.get('title'))
+    if not subject or subject != named_subject(right.get('title')):
+        return False
+    numbers = [set(re.findall(r'\d+(?:\.\d+)?', str(row.get('title')))) for row in (left, right)]
+    if all(numbers) and numbers[0] != numbers[1]:
+        return False  # 標題數字不同可能是新進展，照舊分開（同 crypto_news_notifier.similar_title）。
+    shared = twin_tokens(left.get('title')) & twin_tokens(right.get('title'))
+    return len(shared - {re.sub(r's$', '', subject.lower())}) >= 2
+
+
+def crypto_digest_rows(rows):
+    from news_editorial import member_ids
+    kept = []
+    for row in rows:
+        twin = next((k for k in kept if same_digest_story(k, row)), None)
+        if twin is None:
+            kept.append(row)
+            continue
+        merged = dict(twin)
+        merged['merged_ids'] = [i for i in dict.fromkeys(member_ids(twin) + member_ids(row)) if i != twin['id']]
+        refs, urls = [], {twin.get('url')}
+        for ref in [*twin.get('related_sources', []), {'source': row['source'], 'url': row['url']}, *row.get('related_sources', [])]:
+            if ref.get('url') and ref['url'] not in urls:
+                refs.append(ref)
+                urls.add(ref['url'])
+        merged['related_sources'] = refs
+        kept[kept.index(twin)] = merged
+    return kept
 
 
 def stream_for(item):
@@ -216,7 +384,10 @@ def run(now):
                 progress['closed'] = True
             if progress['closed']:
                 continue
-            selected = [r for r in retained if r['id'] not in seen and stream_for(r) == stream][:max(0, 5-len(progress['ids']))]
+            pool = [r for r in retained if r['id'] not in seen and stream_for(r) == stream]
+            # 2026-12-06 本人選「照建議改」：全球錢線依重要性排、同一主角一天一格；幣圈同一件事合成一格。
+            pool = finance_digest_rows(pool, history, now) if stream == 'finance' else crypto_digest_rows(pool)
+            selected = pool[:max(0, 5-len(progress['ids']))]
             for group in slim_policy.digest_groups(selected, now):
                 card = slim_policy.digest_card(group, now)
                 # 2026-11-29 本人選「新聞卡精簡」：標題加星期；全球錢線每天同一句的閱讀提示拿掉。
