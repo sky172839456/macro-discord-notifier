@@ -387,6 +387,9 @@ def official_page_published_at(excerpt: str, event_key: str, now: datetime) -> d
 def fetch_public_calendar() -> tuple[list[dict[str, Any]], bool]:
     events, succeeded = [], False
     aliases = {
+        # 2026-12-15 總整理：BLS 行事曆對機器回 403、內建快照過期時，12/10 CPI 只剩這個備援來源，
+        # 但它寫「CPI m/m」「PPI m/m」，沒有這兩個別名就整個漏掉（下週行事曆早就有，兩邊對齊）。
+        "cpi": "consumer price index", "ppi": "producer price index",
         "core pce": "personal consumption expenditures", "pce price": "personal consumption expenditures",
         "jobless claims": "initial jobless claims", "unemployment claims": "initial jobless claims", "jolts": "jolts",
         "retail sales": "retail sales", "durable goods": "durable goods",
@@ -722,6 +725,12 @@ def format_metrics(summary: str, event_key: str) -> str:
         # PDF extraction may wrap words or insert repeated spaces.
         clean = html_to_text(summary)
         claims = re.search(r"initial claims was\s+([\d,]+)", clean, re.I)
+        if claims:
+            # 2026-12-15：前值／修正／四週平均只讀初領那一段，不讀到後面的連續申請人數。
+            clean = clean[claims.start():]
+            insured = re.search(r"\binsured\s+unemployment\b", clean, re.I)
+            clean = clean[:insured.start()] if insured else clean
+            claims = re.search(r"initial claims was\s+([\d,]+)", clean, re.I)
         change = re.search(
             r"(increase|decrease)\s+of\s+([\d,]+)\s+from\s+the\s+previous\s+week(?:'s)?",
             clean,

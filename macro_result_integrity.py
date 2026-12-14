@@ -187,6 +187,14 @@ def claims(item):
     except ValueError:
         return '', ['初領失業金資料週次']
     from macro_result_display import comparison
+    # 2026-12-15 總整理：12/10 初領前值被寫成 1,712,000。季調段落後半是「連續申請人數」
+    # （insured unemployment），它也有「previous week's level was revised … from … to …」。
+    # 前值、修正、四週平均只讀初領那一段，從本次數字讀到 insured unemployment 之前。
+    claims_part=section[actual.start():]
+    insured=re.search(r'\binsured\s+unemployment\b',claims_part,re.I)
+    if insured:
+        claims_part=claims_part[:insured.start()]
+    section=claims_part
     prior=re.search(r"previous\s+week(?:'s)?\s+level\s+was\s+revised\s+(?:up|down)\s+by\s+[\d,]+\s+from\s+([\d,]+)\s+to\s+([\d,]+)",section,re.I)
     old=re.search(r"previous week(?:'s)? (?:revised|unrevised) level of ([\d,]+)",section,re.I)
     previous=int((prior[2] if prior else old[1]).replace(',','')) if prior or old else None

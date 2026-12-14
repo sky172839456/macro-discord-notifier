@@ -22,6 +22,26 @@ def enabled():
     return os.getenv('NEWS_AUTO_RECOVERY', '0') == '1'
 
 
+# 2026-12-15 總整理：CNBC「Nvidia cutting its forecast … could reset investor expectations」是分析師的假設
+# （如果下調），卡片卻寫成「Nvidia 將…下調，這可能…」像已經發生。只擋這種「主詞＋動作-ing＋受詞…could」
+# 的假設句被譯成事實；譯文有「若／如果／一旦」或沒有「將／已」與「，這可能」這類事實寫法就放行。
+HYPOTHETICAL_ACTION = re.compile(
+    r"^\s*(?:(?:the|a|an)\s+)?(?:[A-Z][\w.&'’-]*\s+){1,3}"
+    r"(?:cutting|raising|lowering|slashing|hiking|trimming|lifting|buying|selling|acquiring|approving|rejecting|"
+    r"launching|delaying|halting|ending|dropping|adding|removing|breaking|banning|allowing|issuing|listing|delisting)\s+"
+    r"(?:its|their|the|a|an|his|her|rates?|interest|\$|\d)"
+    r"[^.;!?]{0,160}?\b(?:could|may|might|would)\b")
+
+
+def hypothetical_as_fact(source, result):
+    if not HYPOTHETICAL_ACTION.search(str(source)):
+        return False
+    if re.search(r'若|如果|一旦|假如|倘若|要是|假設|如若', result):
+        return False
+    stated = re.search(r'^[^，,。；]{0,40}?(?:將|已經|已)', result) or re.search(r'[，,]\s*(?:這|此舉|此)\s*(?:可能|或將|將|恐)', result)
+    return bool(stated)
+
+
 def checked_copy(source, translated):
     for old, new in (('存儲', '儲存'), ('應用程序', '應用程式'), ('批準', '核准')):
         translated = translated.replace(old, new)
@@ -71,6 +91,8 @@ def checked_copy(source, translated):
         qualifier_text = qualification_source if english == checks[0][0] else source
         if re.search(english, qualifier_text, re.I) and not re.search(chinese, result):
             raise ValueError('translation lost source qualification')
+    if hypothetical_as_fact(source, result):
+        raise ValueError('translation stated a hypothetical action as fact')
     for english, wrong in ((r'\b(?:outflows?|withdrawals?)\b', r'淨流入'),
                            (r'\b(?:inflows?)\b', r'淨流出')):
         if re.search(english, source, re.I) and re.search(wrong, result):
