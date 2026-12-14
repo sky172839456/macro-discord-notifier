@@ -180,7 +180,9 @@ VERIFIED_NAME_GLOSSES = {
 
 def unverified_name_gloss(source, copy):
     """Return a source proper noun the copy glosses with an unverified Chinese name."""
-    for match in re.finditer(r'([㐀-鿿])\s*[（(]\s*([A-Z][a-z][A-Za-z0-9]*)\s*[)）]', copy):
+    # 2026-12-15 總整理：「泰國盤谷銀行 (KBank)」沒被擋，因為舊規則只認大寫＋小寫開頭（Nvidia）。
+    # 改成「大寫開頭、含小寫」都算專名（KBank、JPMorgan）；全大寫縮寫（SEC、FBI）照舊不在這裡檢查。
+    for match in re.finditer(r'([㐀-鿿])\s*[（(]\s*([A-Z][A-Z]*[a-z][A-Za-z0-9]*)\s*[)）]', copy):
         name = match[2]
         if not re.search(r'(?<![A-Za-z])' + re.escape(name) + r'(?![A-Za-z])', str(source)):
             continue
