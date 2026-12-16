@@ -140,14 +140,27 @@ def build_close_card(tw: dict[str, Any], us_rows: list[tuple[str, float]], now: 
 
 def check_close(state: dict[str, Any], now: datetime, send: Callable[[dict[str, Any]], None],
                 persist: Callable[[], None], fetch: Callable[[str], str] = http_text) -> str:
-    """回傳本輪結果：sent／not_due／no_new_data／gave_up／us_missing+sent。"""
+    """回傳本輪結果：sent／not_due／not_trading_day／waiting:<原因>／no_new_data／gave_up／us_missing+sent。
+
+    只在台股交易日早上發（確認包觸發：台股交易日 07:00）：週末不查不發；平日休市照證交所休市表不發，
+    前一個交易日的卡留到下一個交易日早上。證交所讀不到或兩個端點對不上時不發、等下一輪（不算整輪失敗）。
+    """
     local = now.astimezone(TAIPEI)
     mine = state.setdefault(STATE_KEY, {})
     if local.time() < SEND_FROM:
         return 'not_due'
+    if local.weekday() >= 5:
+        return 'not_trading_day'
     if mine.get('checked_on') == local.date().isoformat() and mine.get('done'):
         return 'not_due'
-    tw = taiex_close(fetch)
+    try:
+        tw = taiex_close(fetch)
+    except Exception as exc:  # 證交所連不上、日期或收盤對不上：不發，等下一輪
+        if local.time() >= GIVE_UP_AFTER:
+            mine.update(checked_on=local.date().isoformat(), done=True)
+            persist()
+            return 'gave_up'
+        return 'waiting:' + type(exc).__name__
     if mine.get('last_date') and tw['date'].isoformat() <= mine['last_date']:
         if local.time() >= GIVE_UP_AFTER:
             mine.update(checked_on=local.date().isoformat(), done=True)
@@ -162,6 +175,15 @@ def check_close(state: dict[str, Any], now: datetime, send: Callable[[dict[str, 
         mine.update(checked_on=local.date().isoformat(), done=True)
         persist()
         return 'gave_up'
+    # 平日休市（含「市場無交易，僅辦理結算交割」）不發；休市表讀不到就照發（週末已經擋掉）。
+    try:
+        closed = {day for day, _ in holidays(fetch)}
+    except Exception:
+        closed = set()
+    if local.date() in closed:
+        mine.update(checked_on=local.date().isoformat(), done=True)
+        persist()
+        return 'not_trading_day'
     try:
         us = treasury_10y(tw['date'], fetch)
         note = ''
