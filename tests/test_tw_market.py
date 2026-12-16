@@ -143,10 +143,15 @@ class TaiwanCalendarTests(unittest.TestCase):
         self.assertIn('依期交所公告', row['rule']['name'])
 
     def test_manual_cbc(self):
-        manual = {'cbc': [{'date': '2027-03-18', 'time': '16:00', 'name': '台灣央行理監事會決議',
-                           'source': 'https://www.cbc.gov.tw/'}], 'tsmc': [], 'settlement_overrides': {}}
+        # 名稱由程式固定（管家靠這個名稱建活動），手動清單寫別的名稱也不會改到
+        manual = {'cbc': [{'date': '2027-03-18', 'time': '16:00', 'name': '央行會議',
+                           'source': 'https://www.cbc.gov.tw/'}],
+                  'tsmc': [{'date': '2027-03-17', 'time': '14:00', 'source': 'https://investor.tsmc.com/'}],
+                  'settlement_overrides': {}}
         events, _ = self.events(at('2027-03-15T07:00'), manual)
-        self.assertIn('台灣央行理監事會決議', [e['rule']['name'] for e in events])
+        names = {e['rule']['key']: e['rule']['name'] for e in events}
+        self.assertEqual(names['tw_cbc'], '台灣央行理監事會決議')
+        self.assertEqual(names['tw_tsmc'], '台積電法說會')
 
     def test_holiday_source_failure_reported(self):
         def broken(url):

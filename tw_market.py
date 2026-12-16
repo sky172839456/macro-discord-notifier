@@ -46,6 +46,8 @@ STATE_KEY = 'tw_close'
 
 # 行事曆事件的 rule key；只用在 🏦 行事曆卡，不進結果卡與日報。
 TW_KEYS = {'tw_holiday', 'tw_settle', 'tw_cbc', 'tw_tsmc'}
+CBC_NAME = '台灣央行理監事會決議'
+TSMC_NAME = '台積電法說會'
 
 
 def _context() -> ssl.SSLContext:
@@ -243,12 +245,13 @@ def tw_events(now: datetime, days: int = 10, fetch: Callable[[str], str] = http_
                           datetime.combine(day, time(13, 30), TAIPEI))
         if start <= day < end:
             events.append(item)
-    for key, field in (('tw_cbc', 'cbc'), ('tw_tsmc', 'tsmc')):
+    # 名稱固定：管家用「台灣央行理監事會決議」這個名稱建 Discord 活動（schedule.cjs CORE），手動清單不能改名。
+    for key, field, label in (('tw_cbc', 'cbc', CBC_NAME), ('tw_tsmc', 'tsmc', TSMC_NAME)):
         for row in manual.get(field, []):
             day = date.fromisoformat(row['date'])
             if start <= day < end:
                 when = datetime.combine(day, time.fromisoformat(row['time']), TAIPEI)
-                events.append(_event(key, row['name'], row['source'], '依官方公告', when))
+                events.append(_event(key, label, row['source'], '依官方公告', when))
     statuses.append(('台灣行事曆手動清單', True,
                      f"央行 {len(manual.get('cbc', []))} 場、台積電 {len(manual.get('tsmc', []))} 場（官方公布後手動更新）"))
     return sorted(events, key=lambda e: e['time']), statuses
