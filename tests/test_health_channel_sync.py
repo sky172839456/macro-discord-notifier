@@ -31,7 +31,7 @@ class HealthChannelSyncTests(unittest.TestCase):
 
     def test_merged_analysis_and_disabled_alerts_are_not_successes(self):
         card = health.daily_health_embed(self.production_results(), {}, self.now)
-        self.assertEqual(card['description'].count('✅'), 4)
+        self.assertEqual(card['description'].count('✅'), 5)  # 2026-12-17 加「台股收盤」
         # 2026-11-13 本人：已停用與已整併不再列出，也不算異常
         self.assertNotIn('已整併', card['description'])
         self.assertNotIn('已停用', card['description'])
@@ -53,8 +53,8 @@ class HealthChannelSyncTests(unittest.TestCase):
 
     def test_empty_results_cannot_be_green(self):
         card = health.daily_health_embed({}, {}, self.now)
-        self.assertIn('8 個流程異常', card['title'])
-        self.assertEqual(card['description'].count('本輪沒有執行紀錄'), 8)
+        self.assertIn('9 個流程異常', card['title'])  # 2026-12-17 加「台股收盤」
+        self.assertEqual(card['description'].count('本輪沒有執行紀錄'), 9)
 
     def test_delivery_has_current_log_author_without_inferred_source_health(self):
         embed = health.daily_health_embed(self.production_results(), {}, self.now)

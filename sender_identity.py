@@ -16,6 +16,7 @@ NAMES = {
     "exchange_announcements": "WV｜交易所公告",
     "derivatives": "WV｜衍生品資訊",
     "preview": "WV｜通知預覽",
+    "tw_close": "WV｜台美股收盤",
 }
 
 
