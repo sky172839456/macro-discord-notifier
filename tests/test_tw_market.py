@@ -95,13 +95,61 @@ class CloseCardTests(unittest.TestCase):
         self.assertEqual(self.run_check(at('2026-12-16T14:00'), state)[0], 'not_due')
 
     def test_dates_must_match(self):
+        # 對不上：不發、等下一輪（不丟例外，整輪 wm 不記失敗）
         with self.assertRaises(ValueError):
-            self.run_check(at('2026-12-16T07:04'), fm=FM[:1])
+            tw_market.taiex_close(fake_fetch(fm=FM[:1]))
+        result, sent, state = self.run_check(at('2026-12-16T07:04'), fm=FM[:1])
+        self.assertEqual((result, sent), ('waiting:ValueError', []))
+        self.assertNotIn('last_date', state['tw_close'])
 
     def test_close_must_match(self):
         bad = [dict(FM[1], TAIEX='36100.00')]
-        with self.assertRaises(ValueError):
-            self.run_check(at('2026-12-16T07:04'), fm=bad)
+        self.assertEqual(self.run_check(at('2026-12-16T07:04'), fm=bad)[:2], ('waiting:ValueError', []))
+
+    def test_source_down_waits_then_gives_up(self):
+        def broken(url):
+            raise OSError('twse down')
+        state, sent = {}, []
+        result = tw_market.check_close(state, at('2026-12-16T07:04'), sent.append, lambda: None, broken)
+        self.assertEqual((result, sent), ('waiting:OSError', []))
+        result = tw_market.check_close(state, at('2026-12-16T13:31'), sent.append, lambda: None, broken)
+        self.assertEqual((result, sent), ('gave_up', []))
+        self.assertTrue(state['tw_close']['done'])
+
+    def test_weekend_not_sent_and_not_fetched(self):
+        # 週五收盤週六清晨才出現：週六、週日都不查不發，週一早上發週五的卡
+        fri_mi = [dict(MI[1], 日期='1151218')]
+        fri_fm = [dict(FM[1], Date='1151218')]
+        def no_fetch(url):
+            raise AssertionError('weekend should not fetch')
+        state, sent = {'tw_close': {'last_date': '2026-12-17'}}, []
+        for day in ('2026-12-19T07:04', '2026-12-20T07:04'):
+            self.assertEqual(tw_market.check_close(state, at(day), sent.append, lambda: None, no_fetch), 'not_trading_day')
+        result, sent, state = self.run_check(at('2026-12-21T07:04'), state, mi=fri_mi, fm=fri_fm,
+                                             us=(('2026-12-17', 4.80), ('2026-12-18', 4.82)))
+        self.assertEqual(result, 'sent')
+        self.assertEqual(sent[0]['title'], '【收盤對帳單】 🧾 12/18（五）')
+
+    def test_weekday_holiday_not_sent_then_next_trading_day(self):
+        # 2027/01/01（五）休市：當天不發、不再查；下個交易日 01/04（一）早上發 12/31 的卡
+        dec31_mi = [dict(MI[1], 日期='1151231')]
+        dec31_fm = [dict(FM[1], Date='1151231')]
+        us = (('2026-12-30', 4.80), ('2026-12-31', 4.82))
+        state = {'tw_close': {'last_date': '2026-12-30'}}
+        result, sent, state = self.run_check(at('2027-01-01T07:04'), state, mi=dec31_mi, fm=dec31_fm, us=us)
+        self.assertEqual((result, sent), ('not_trading_day', []))
+        self.assertEqual(self.run_check(at('2027-01-01T08:00'), state, mi=dec31_mi, fm=dec31_fm, us=us)[0], 'not_due')
+        result, sent, _ = self.run_check(at('2027-01-04T07:04'), state, mi=dec31_mi, fm=dec31_fm, us=us)
+        self.assertEqual(result, 'sent')
+        self.assertEqual(sent[0]['title'], '【收盤對帳單】 🧾 12/31（四）')
+
+    def test_holiday_table_down_still_sends_on_weekday(self):
+        def fetch(url):
+            if url == tw_market.HOLIDAY_URL:
+                raise OSError('holiday down')
+            return fake_fetch()(url)
+        state, sent = {}, []
+        self.assertEqual(tw_market.check_close(state, at('2026-12-16T07:04'), sent.append, lambda: None, fetch), 'sent')
 
     def test_same_day_data_waits(self):
         self.assertEqual(self.run_check(at('2026-12-15T18:00'))[0], 'no_new_data')
