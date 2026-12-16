@@ -45,6 +45,10 @@ def day_lines(items):
     lines, speeches = [], []
     for e in items:
         local = e['time'].astimezone(TZ)
+        if e.get('all_day'):
+            # 台股休市等整天項目排在當天最前面；管家狀態列只讀 HH:MM 行，「全天」會略過。
+            lines.append((local.replace(hour=0, minute=0), f'全天｜{e["rule"]["name"]}'))
+            continue
         name = chair_name(e) if e['rule']['key'] in SPEECH_KEYS else None
         if e['rule']['key'] in SPEECH_KEYS and not name:
             speeches.append(local)

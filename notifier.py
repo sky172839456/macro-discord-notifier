@@ -1227,6 +1227,18 @@ def run(now: datetime, dry_run: bool = False, force_digest: bool = False,
         statuses.extend(speech_statuses)
         errors.extend(f'{name}：{detail}' for name, detail, healthy in speech_statuses if not healthy)
     calendar_error = None if calendar else "官方與輔助行事曆皆無法讀取"
+    # 2026-12-17 本人選：今日行事曆卡加台灣項目。只併進行事曆卡，不進結果卡、日報與總覽。
+    member_calendar = calendar
+    if slim_policy.enabled() and os.getenv("TW_CALENDAR", "0") == "1":  # 工作流程才開；測試不連網
+        try:
+            import tw_market
+            taiwan, tw_statuses = tw_market.tw_events(now)
+            member_calendar = merge_calendar_events(calendar, taiwan)
+            statuses.extend((name, detail, healthy) for name, healthy, detail in tw_statuses)
+            errors.extend(f'{name}：{detail}' for name, healthy, detail in tw_statuses if not healthy)
+        except Exception as exc:
+            statuses.append(("台灣行事曆", f"{type(exc).__name__} / {exc}", False))
+            errors.append(f"台灣行事曆：{type(exc).__name__} / {exc}")
 
     releases: list[dict[str, Any]] = []
     for provider, url in OFFICIAL_FEEDS:
@@ -1286,8 +1298,8 @@ def run(now: datetime, dry_run: bool = False, force_digest: bool = False,
         # Source failures are still reported to the admin log above. Do not
         # consume the daily key on a skip: a later source recovery or schedule
         # update must still be able to publish today's newly available events.
-        if not slim_policy.enabled() or slim_policy.today_events(calendar, now, include_elapsed=True):
-            cards = slim_policy.calendar_cards(calendar, now, calendar_error) if slim_policy.enabled() else [daily_embed(calendar, now, calendar_error)]
+        if not slim_policy.enabled() or slim_policy.today_events(member_calendar, now, include_elapsed=True):
+            cards = slim_policy.calendar_cards(member_calendar, now, calendar_error) if slim_policy.enabled() else [daily_embed(calendar, now, calendar_error)]
             for card in cards:
                 page_key = f'calendar-page:{digest_key}:' + hashlib.sha256(json.dumps(card, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:20]
                 if page_key not in sent:

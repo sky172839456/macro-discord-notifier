@@ -126,6 +126,7 @@ jobs:
           NEWS_AUTO_RECOVERY: "1"
           CONTENT_PREFLIGHT_STRICT: "1"
           NEWS_SPLIT_STREAMS: "1"
+          TW_CALENDAR: "1"  # 2026-12-17 本人選：🏦 行事曆加台灣項目；設 "0" 即關閉
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           MATERIAL_INBOX_ENABLED: "1"
           DISCORD_MATERIAL_WEBHOOK_URL: ${{ secrets.DISCORD_MATERIAL_WEBHOOK_URL }}
@@ -139,6 +140,7 @@ jobs:
           DISCORD_REGULATION_ETF_WEBHOOK_URL: ${{ secrets.DISCORD_REGULATION_ETF_WEBHOOK_URL }}
           DISCORD_MACRO_ANALYSIS_WEBHOOK_URL: ${{ secrets.DISCORD_MACRO_ANALYSIS_WEBHOOK_URL }}
           DISCORD_TECHNICAL_ANALYSIS_WEBHOOK_URL: ${{ secrets.DISCORD_TECHNICAL_ANALYSIS_WEBHOOK_URL }}
+          DISCORD_TW_CLOSE_WEBHOOK_URL: ${{ secrets.DISCORD_TW_CLOSE_WEBHOOK_URL }}
         shell: bash
         run: |
           failures=0
@@ -177,6 +179,8 @@ jobs:
           }
 
           run_if_configured "總經數據" "$DISCORD_WEBHOOK_URL" "$READY_MACRO" python notifier.py
+          # 2026-12-17 本人選：🧾 收盤對帳單。去重記在總經同一份紀錄，所以沿用總經的恢復檢查。
+          run_if_configured "台股收盤" "$DISCORD_TW_CLOSE_WEBHOOK_URL" "$READY_MACRO" python tw_close_notifier.py
           printf '%s|disabled|社群精簡版停用\n' "上幣通知" >> "$results_file"
           printf '%s|disabled|社群精簡版停用\n' "交易所公告" >> "$results_file"
           run_if_configured "加密新聞" "$DISCORD_CRYPTO_NEWS_WEBHOOK_URL" "$READY_NEWS" python crypto_news_notifier.py

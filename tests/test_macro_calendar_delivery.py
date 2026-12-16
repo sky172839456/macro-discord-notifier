@@ -56,6 +56,23 @@ class MacroCalendarDeliveryTests(unittest.TestCase):
     def admin_calls(self):
         return [c for c in self.send.call_args_list if c.args[0] == "https://admin.invalid"]
 
+    def test_taiwan_items_join_member_calendar_only_when_enabled(self):
+        # 2026-12-17：台股休市等台灣項目只進 🏦 今日行事曆；開關 TW_CALENDAR 關著就完全不讀。
+        import tw_market
+        from zoneinfo import ZoneInfo
+        local = self.now.astimezone(ZoneInfo('Asia/Taipei'))
+        taiwan = [tw_market._event('tw_settle', '台指期結算（10 月契約）', tw_market.TAIFEX_PAGE, '每月第三個星期三',
+                                   local.replace(hour=13, minute=30))]
+        with patch.object(tw_market, 'tw_events', return_value=(taiwan, [('證交所休市日', True, 'ok')])) as read:
+            notifier.run(self.now)
+            read.assert_not_called()
+            self.assertEqual(self.member_calls(), [])
+            with patch.dict(os.environ, {'TW_CALENDAR': '1'}):
+                notifier.run(self.now)
+        card = self.member_calls()[0].args[1]
+        self.assertIn('**13:30｜台指期結算（10 月契約）**', card['description'])
+        self.assertIn('今日總經行事曆', card['title'])
+
     def test_skips_empty_and_non_today_calendars_without_consuming_daily_key(self):
         for calendar in ([], [self.event("cpi", 24 * 60)],
                          [self.event("fed_official", 120)]):
@@ -156,7 +173,8 @@ class MacroCalendarDeliveryTests(unittest.TestCase):
         self.assertEqual(self.state["digests"], ["2026-10-14"])
 
     def test_all_tracked_types_share_one_sorted_table_and_no_later_alert(self):
-        keys = sorted(notifier.slim_policy.CALENDAR_EVENTS - {"fed_chair_policy"})
+        # 台灣項目（tw_*）由 tw_market 產生，不在美國 EVENT_RULES，另見 test_tw_market。
+        keys = sorted(k for k in notifier.slim_policy.CALENDAR_EVENTS - {"fed_chair_policy"} if not k.startswith("tw_"))
         self.calendar = [self.event(key, 120+i) for i,key in enumerate(keys)]
         self.calendar.append(dict(self.calendar[0]))
         notifier.run(self.now)

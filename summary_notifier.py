@@ -718,6 +718,16 @@ def run_scheduled(now: datetime) -> list[str]:
             events, policy_status = fed_speech_policy.enrich(events, {}, now, http_text)
             if any(not row[2] for row in policy_status):
                 error = error or '主席政策談話尚未完整確認'
+            # 2026-12-17 本人選：下週行事曆加台灣項目（休市、台指期結算、央行、台積電）。
+            if os.environ.get('TW_CALENDAR', '0') == '1':  # 工作流程才開；測試不連網
+                try:
+                    import tw_market
+                    taiwan, tw_status = tw_market.tw_events(now, days=9)
+                    events = sorted([*events, *taiwan], key=lambda e: e['time'])
+                    if any(not healthy for _, healthy, _ in tw_status):
+                        error = error or '台股休市日尚未確認'
+                except Exception:
+                    error = error or '台灣行事曆尚未確認'
             return events, error
         if os.environ.get('DISCORD_WEBHOOK_URL') and next_week_calendar.check(
                 state, now, week_events, lambda card: send_macro(os.environ['DISCORD_WEBHOOK_URL'], card), persist):

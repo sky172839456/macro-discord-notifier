@@ -12,6 +12,8 @@ RESULT_EVENTS = CORE_EVENTS | {"ppi", "retail", "claims", "gdp", "durable", "jol
 CALENDAR_EVENTS = CORE_EVENTS | {"ppi", "gdp", "retail", "claims", "jolts", "durable", "industrial"}
 REMINDER_EVENTS = set()  # Member pre-release notices are consolidated into the daily timetable.
 CALENDAR_EVENTS |= {"fed_chair_policy", "fomc_minutes"}
+# 2026-12-17 本人選：🏦 行事曆加台股休市、台指期結算、央行理監事會、台積電法說會（tw_market）。
+CALENDAR_EVENTS |= {"tw_holiday", "tw_settle", "tw_cbc", "tw_tsmc"}
 
 
 def enabled():
@@ -319,8 +321,12 @@ def calendar_cards(events, now, error=None):
     lines = []
     for e in selected:
         when = ''
+        if e.get('all_day'):
+            # 台股休市等整天的項目：寫「全天」，不放倒數；管家狀態列只讀 HH:MM 行，會自動略過。
+            lines.append(f"**全天｜{e['rule']['name']}**\n{e['rule'].get('status', '依官方公告')}\n🔗 [官方來源]({e['rule']['source']})")
+            continue
         if e['time'] > now:
-            status = "待公布"
+            status = e['rule'].get('status') or "待公布"
             when = f"（{countdown(e['time'])}）"
         elif e['rule']['key'] in RESULT_EVENTS:
             status = "已過排定時間；結果另見正式公告"
