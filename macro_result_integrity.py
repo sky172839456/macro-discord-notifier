@@ -165,6 +165,9 @@ def jobs(item):
 
 
 def claims(item):
+    if item.get('claims_data'):  # FRED 備援：數字已是結構化資料
+        from claims_fred import details as fred_details
+        return fred_details(item['claims_data'])
     text = text_of(item)
     section = re.split(r'\bUNADJUSTED DATA\b', text, maxsplit=1, flags=re.I)[0]
     actual = re.search(r'(?<!not )(?<!un)seasonally adjusted initial claims\s+was\s+([\d,]+)', section, re.I)

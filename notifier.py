@@ -302,13 +302,26 @@ def fetch_official_page_releases(now: datetime, state: dict[str, Any]) -> tuple[
                                  "time_label": "官方公布時間" if re.search(r"[A-Z][a-z]+ \d{1,2}, \d{4}", excerpt) else "機器人發現時間", "rule": rule})
         except Exception as exc:
             errors.append(f"{provider} {event_key}：{type(exc).__name__} / {exc}")
+    import claims_fred
+    claims_release = None
     try:
         claims_release = fetch_claims_pdf_release(now, state)
         ok.append("DOL 美國初領失業救濟金人數")
         if claims_release:
             releases.append(claims_release)
     except Exception as exc:
-        errors.append(f"DOL claims：{type(exc).__name__} / {exc}")
+        note = "" if claims_fred.configured() else "；FRED 備援金鑰未設定"
+        errors.append(f"DOL claims：{type(exc).__name__} / {exc}{note}")
+    # 2026-12-22 本人選加備援：PDF 沒給出新結果時（讀不到，或只讀到上週那份）才查 FRED。
+    # 不動 official_pages，PDF 恢復後照原本的 release-event 去重，不會重發。
+    if claims_release is None:
+        try:
+            backup = claims_fred.fetch(now, state, next(r for r in EVENT_RULES if r["key"] == "claims"))
+            if backup:
+                releases.append(backup)
+                ok.append("FRED 初領失業金備援")
+        except Exception as exc:
+            errors.append(f"FRED 初領備援：{exc}")
     return releases, ok, errors
 
 
@@ -928,6 +941,10 @@ def release_embed(item: dict[str, Any], official_time: datetime | None = None,
         fields = [f for f in fields if f['name'] != '🔗 官方原始資料']
         urls=item['pce_source_urls']
         fields.append({'name':'🔗 官方原始資料','value':'\n'.join('[BEA公告]('+url+')' if i==0 else '[本次公告比較表]('+url+')' for i,url in enumerate(urls)),'inline':False})
+    if item.get('source_note'):
+        for field in fields:
+            if field['name'] == '🔗 官方原始資料':
+                field['value'] = item['source_note']
     late = False
     if slim_policy.enabled() and detected_at:
         from notification_quality import time_copy
