@@ -68,6 +68,8 @@ def publication(text, key):
 
 
 def details(item):
+    if item.get('fred_text'):
+        return item['fred_text'], []
     key = item['rule']['key']
     if key == 'durable' and item.get('durable_table'):
         from durable_release import details as table_details
@@ -98,7 +100,7 @@ def details(item):
         m = re.search(r'(?:number of job openings was (?:little changed at|unchanged at|increased to|decreased to)|Job openings were)\s*(\d+(?:\.\d+)?)\s+million',text,re.I)
         if not m or not (ref or period):
             return '', ['JOLTS職位空缺與資料月份']
-        if not (item.get('id','').startswith('bls-api-jolts-') or re.search(r'(?<!not )(?<!un)seasonally adjusted|Seasonal Adjustment',text,re.I)):
+        if not (item.get('id','').startswith(('bls-api-jolts-','fred-jolts-')) or re.search(r'(?<!not )(?<!un)seasonally adjusted|Seasonal Adjustment',text,re.I)):
             return '', ['JOLTS季調口徑']
         y,mo = (int(ref[1]),int(ref[2])) if ref else (int(period[2]),MONTHS[period[1].lower()])
         from macro_result_display import comparison

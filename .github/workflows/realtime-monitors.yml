@@ -141,7 +141,7 @@ jobs:
           DISCORD_MACRO_ANALYSIS_WEBHOOK_URL: ${{ secrets.DISCORD_MACRO_ANALYSIS_WEBHOOK_URL }}
           DISCORD_TECHNICAL_ANALYSIS_WEBHOOK_URL: ${{ secrets.DISCORD_TECHNICAL_ANALYSIS_WEBHOOK_URL }}
           DISCORD_TW_CLOSE_WEBHOOK_URL: ${{ secrets.DISCORD_TW_CLOSE_WEBHOOK_URL }}
-          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}  # 初領失業金備援；沒設就不啟用
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}  # 總經結果卡的 FRED 備援；沒設就不啟用
         shell: bash
         run: |
           failures=0

@@ -42,23 +42,29 @@ def due(now: datetime, state: dict[str, Any]) -> bool:
     return not any(f"release-event:claims:{today - timedelta(days=back)}" in sent for back in range(4))
 
 
-def observations(series: str, now: datetime) -> list[dict[str, Any]]:
-    start = now.astimezone(NY).date() - timedelta(days=LOOKBACK_DAYS)
-    query = urlencode({"series_id": series, "api_key": os.environ["FRED_API_KEY"].strip(),
-                       "file_type": "json", "observation_start": start.isoformat(),
-                       "realtime_start": start.isoformat(), "realtime_end": "9999-12-31"})
+def raw_rows(series: str, now: datetime, vintage_days: int, observed_days: int) -> list[dict[str, Any]]:
+    """含修正版本的原始數列；value 保留字串，"." 代表官方沒有發布那一期。macro_fred 共用。"""
+    today = now.astimezone(NY).date()
+    query = urlencode({"series_id": series, "api_key": os.environ["FRED_API_KEY"].strip(), "file_type": "json",
+                       "observation_start": (today - timedelta(days=observed_days)).isoformat(),
+                       "realtime_start": (today - timedelta(days=vintage_days)).isoformat(),
+                       "realtime_end": "9999-12-31"})
     try:
         request = Request(f"{API}?{query}", headers={"User-Agent": "macro-discord-notifier/2.0"})
         with urlopen(request, timeout=20) as response:
             rows = json.loads(response.read().decode("utf-8"))["observations"]
-        return [{"week": date.fromisoformat(row["date"]), "value": int(float(row["value"])),
+        return [{"week": date.fromisoformat(row["date"]), "value": row["value"],
                  "start": date.fromisoformat(row["realtime_start"]),
-                 "end": date.fromisoformat(row["realtime_end"])}
-                for row in rows if row["value"] != "."]
+                 "end": date.fromisoformat(row["realtime_end"])} for row in rows]
     except HTTPError as exc:
         raise RuntimeError(f"{series} HTTP {exc.code}") from None
     except Exception as exc:
         raise RuntimeError(f"{series} {type(exc).__name__}") from None
+
+
+def observations(series: str, now: datetime) -> list[dict[str, Any]]:
+    return [dict(row, value=int(float(row["value"])))
+            for row in raw_rows(series, now, LOOKBACK_DAYS, LOOKBACK_DAYS) if row["value"] != "."]
 
 
 def value_on(rows: list[dict[str, Any]], week: date, day: date) -> int | None:

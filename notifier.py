@@ -1285,6 +1285,13 @@ def run(now: datetime, dry_run: bool = False, force_digest: bool = False,
         errors.append(error)
         statuses.append((error.split("：", 1)[0], error.split("：", 1)[-1], False))
 
+    # 2026-12-24 本人：其他總經卡也加備援。公布後原來源沒發出來才查 FRED，見 macro_fred。
+    import macro_fred
+    fred_releases, fred_errors = macro_fred.fetch(now, state, calendar, EVENT_RULES)
+    releases.extend(fred_releases)
+    errors.extend(fred_errors)
+    statuses.extend((error.split("：", 1)[0], error.split("：", 1)[-1], False) for error in fred_errors)
+
     sent = state.setdefault("sent", {})
     digests = state.setdefault("digests", [])
     health_alerts = state.setdefault("health_alerts", {})
@@ -1341,6 +1348,8 @@ def run(now: datetime, dry_run: bool = False, force_digest: bool = False,
         official_time, _ = release_schedule_times(item, calendar, now)
         release_day = (official_time or item["published"]).astimezone(TAIPEI).date().isoformat()
         group_key = (event_key, release_day)
+        if macro_fred.already_covered(item, sent):
+            continue
         if 0 <= age <= RELEASE_BACKFILL_MINUTES and (not slim_policy.enabled() or event_key in slim_policy.RESULT_EVENTS):
             pending_release_groups.setdefault(group_key, []).append(item)
     pending_release_groups = {
@@ -1349,6 +1358,11 @@ def run(now: datetime, dry_run: bool = False, force_digest: bool = False,
         if f"release-event:{group_key[0]}:{group_key[1]}" not in sent
         and not any(f"release:{item['id']}" in sent for item in group)
     }
+    # 原來源同一輪就有完整結果時，不管日期歸在哪一天，都不另外發備援。
+    primary_ready = {event_key for (event_key, _), group in pending_release_groups.items()
+                     if any(not macro_fred.is_fred(c) and not release_critical_missing(c) for c in group)}
+    pending_release_groups = {group_key: kept for group_key, group in pending_release_groups.items()
+                              if (kept := [c for c in group if not (macro_fred.is_fred(c) and group_key[0] in primary_ready)])}
     released_event_keys = {event_key for event_key, _ in pending_release_groups}
 
     current_overview = overview_snapshot(calendar, now)
@@ -1398,6 +1412,7 @@ def run(now: datetime, dry_run: bool = False, force_digest: bool = False,
         sent[f"release-event:{event_key}:{release_day}"] = now.date().isoformat()
         for candidate in group:
             sent[f"release:{candidate['id']}"] = now.date().isoformat()
+        macro_fred.mark_sent(item, sent, now)
 
     cutoff = (now - timedelta(days=45)).date().isoformat()
     state["sent"] = {key: date for key, date in sent.items() if date >= cutoff}

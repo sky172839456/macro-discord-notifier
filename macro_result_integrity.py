@@ -128,7 +128,7 @@ def jobs(item):
     text = text_of(item)
     ref = re.fullmatch(r'(20\d{2})-M?(0[1-9]|1[0-2])', str(item.get('reference_period') or ''))
     period = re.search(r'THE EMPLOYMENT SITUATION\s*[-–—]\s*('+MONTH+r')\s+(20\d{2})', text, re.I)
-    api = str(item.get('id','')).startswith('bls-api-jobs-')
+    api = str(item.get('id','')).startswith(('bls-api-jobs-','fred-jobs-'))
     metrics = item.get('jobs_metrics') if api and ref else None
     if metrics:
         payroll, unemployment = metrics.get('payroll'), metrics.get('unemployment')
@@ -216,6 +216,8 @@ PARSERS = {'fomc':fomc,'pce':pce,'jobs':jobs,'claims':claims}
 
 
 def details(item):
+    if item.get('fred_text'):  # FRED 備援：macro_fred 已組好同版面的內容
+        return item['fred_text'], []
     key=item['rule']['key']
     if key in PARSERS:
         return PARSERS[key](item)
@@ -236,6 +238,8 @@ def details(item):
 
 def enrich(item, fetch_text, fetch_bytes):
     """Only follow the same responsible agency's actual release/attachment."""
+    if str(item.get('id','')).startswith('fred-'):
+        return item  # 備援已是結構化數字，不再連原來源
     key=item['rule']['key']
     if key == 'pce':
         from pce_comparison import enrich as pce_enrich
