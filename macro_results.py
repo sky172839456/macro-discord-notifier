@@ -59,6 +59,8 @@ def retail_details(item):
     sentence, the data month must equal the official schedule row, and the
     prior value is the adjacent month from this same release (2026-11-20).
     """
+    if item.get('fred_text'):
+        return item['fred_text'], []
     text = re.sub(r'\s+', ' ', html.unescape(re.sub('<[^>]+>', ' ', str(item.get('summary') or ''))))
     headline = RETAIL_HEADLINE.search(text)
     def number(m, name):
